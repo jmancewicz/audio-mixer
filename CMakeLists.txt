@@ -15,6 +15,7 @@ juce_add_gui_app(AudioMixer
     PRODUCT_NAME "Audio Mixer"
     COMPANY_NAME "AudioMixer"
     BUNDLE_ID "com.audiomixer.app"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/AudioMixerIcon.png"
     MICROPHONE_PERMISSION_ENABLED FALSE)
 
 target_sources(AudioMixer PRIVATE
