@@ -533,6 +533,9 @@ void MainComponent::refreshPlayheadDisplay()
 
     lastDisplayedPlayhead = position;
 
+    // Follow the playhead smoothly when zoomed in (locked at the 1/4 mark).
+    ensurePlayheadVisibleInView (position);
+
     for (auto& row : rows)
         row->getWaveform().setPlayheadSample (position);
 
@@ -777,4 +780,24 @@ void MainComponent::panTimeline (juce::int64 deltaSamples)
     viewStart = juce::jlimit<juce::int64> (0, total - viewLength, viewStart + deltaSamples);
     applyTimelineViewToRows();
     scheduleConfigSave();
+}
+
+void MainComponent::ensurePlayheadVisibleInView (juce::int64 playheadSample)
+{
+    const auto total = mixer.getTotalLengthSamples();
+
+    if (total <= 0 || viewLength >= total)
+        return;
+
+    // Keep the playhead locked at the 1/4 mark while there is room to scroll.
+    // At the start it travels from the left until that mark; at the end the view
+    // pins and the playhead continues toward the right edge.
+    const auto maxStart = total - viewLength;
+    const auto targetStart = juce::jlimit<juce::int64> (0, maxStart, playheadSample - viewLength / 4);
+
+    if (targetStart == viewStart)
+        return;
+
+    viewStart = targetStart;
+    applyTimelineViewToRows();
 }

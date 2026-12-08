@@ -68,6 +68,7 @@ private:
     void applyTimelineViewToRows();
     void zoomTimeline (juce::int64 anchorSample, double factor);
     void panTimeline (juce::int64 deltaSamples);
+    void ensurePlayheadVisibleInView (juce::int64 playheadSample);
     juce::int64 minimumVisibleSamples() const;
 
     juce::AudioDeviceManager deviceManager;
