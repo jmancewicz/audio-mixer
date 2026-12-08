@@ -241,6 +241,9 @@ void WaveformComponent::mouseDown (const juce::MouseEvent& event)
     if (track == nullptr || timelineLength <= 0)
         return;
 
+    if (onInteractionStart != nullptr)
+        onInteractionStart();
+
     dragAnchorX = (float) event.position.x;
     dragAnchorSample = xToSample (dragAnchorX);
     dragIsSelection = false;
@@ -287,6 +290,9 @@ void WaveformComponent::mouseUp (const juce::MouseEvent& event)
     }
 
     dragIsSelection = false;
+
+    if (onInteractionEnd != nullptr)
+        onInteractionEnd();
 }
 
 void WaveformComponent::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)

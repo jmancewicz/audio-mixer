@@ -23,11 +23,12 @@ MainComponent::MainComponent()
     directoryLabel.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (directoryLabel);
 
-    playButton.onClick = [this]
-    {
-        mixer.togglePlayPause();
-        refreshTransportUI();
-    };
+    goToStartButton.setTooltip ("Go to start of loop or audio");
+    goToStartButton.onClick = [this] { goToPlaybackStart(); };
+    addAndMakeVisible (goToStartButton);
+
+    playButton.setTooltip ("Play");
+    playButton.onClick = [this] { togglePlayback(); };
     addAndMakeVisible (playButton);
 
     speedLabel.setJustificationType (juce::Justification::centredRight);
@@ -106,7 +107,9 @@ void MainComponent::resized()
     auto bounds = getLocalBounds();
     auto transport = bounds.removeFromTop (transportBarHeight).reduced (10, 10);
 
-    playButton.setBounds (transport.removeFromLeft (80));
+    goToStartButton.setBounds (transport.removeFromLeft (36));
+    transport.removeFromLeft (6);
+    playButton.setBounds (transport.removeFromLeft (36));
     transport.removeFromLeft (12);
 
     speedLabel.setBounds (transport.removeFromLeft (48));
@@ -228,8 +231,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
 {
     if (key == juce::KeyPress::spaceKey)
     {
-        mixer.togglePlayPause();
-        refreshTransportUI();
+        togglePlayback();
         return true;
     }
 
@@ -377,6 +379,14 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
     statusLabel.setText (juce::String (mixer.getNumTracks()) + " tracks", juce::dontSendNotification);
     refreshTransportUI();
     grabKeyboardFocus();
+
+    // Window parenting may not be ready yet during first load from the constructor.
+    const auto wantFullscreen = config.fullscreen;
+    juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<MainComponent> (this), wantFullscreen]
+    {
+        if (safeThis != nullptr)
+            safeThis->setFullscreenEnabled (wantFullscreen);
+    });
 }
 
 void MainComponent::rebuildTrackUI()
@@ -402,6 +412,16 @@ void MainComponent::rebuildTrackUI()
             scheduleConfigSave();
         };
 
+        row->getWaveform().onInteractionStart = [this]
+        {
+            beginWaveformInteraction();
+        };
+
+        row->getWaveform().onInteractionEnd = [this]
+        {
+            endWaveformInteraction();
+        };
+
         row->getWaveform().onSeek = [this] (juce::int64 sample)
         {
             seekAll (sample);
@@ -420,11 +440,17 @@ void MainComponent::rebuildTrackUI()
         row->getWaveform().onZoom = [this] (juce::int64 anchor, double factor)
         {
             zoomTimeline (anchor, factor);
+
+            if (playbackFollowActive)
+                recapturePlaybackFollowAnchor();
         };
 
         row->getWaveform().onPan = [this] (juce::int64 delta)
         {
             panTimeline (delta);
+
+            if (playbackFollowActive)
+                recapturePlaybackFollowAnchor();
         };
 
         row->getWaveform().setViewRange (viewStart, viewLength);
@@ -467,6 +493,7 @@ void MainComponent::saveConfig()
     config.playbackSpeed = mixer.getSpeed();
     config.viewStart = viewStart;
     config.viewLength = viewLength;
+    config.fullscreen = fullscreen;
 
     if (mixer.hasRange())
     {
@@ -521,10 +548,19 @@ void MainComponent::updateAudibility()
 
 void MainComponent::refreshTransportUI()
 {
-    playButton.setButtonText (mixer.isPlaying() ? "Pause" : "Play");
+    if (mixer.isPlaying())
+    {
+        playButton.setIcon (TransportIconButton::Icon::pause);
+        playButton.setTooltip ("Pause");
+    }
+    else
+    {
+        playButton.setIcon (TransportIconButton::Icon::play);
+        playButton.setTooltip ("Play");
+    }
 }
 
-void MainComponent::refreshPlayheadDisplay()
+void MainComponent::refreshPlayheadDisplay (bool allowPlaybackFollow)
 {
     const auto position = mixer.getPositionSamples();
 
@@ -533,8 +569,13 @@ void MainComponent::refreshPlayheadDisplay()
 
     lastDisplayedPlayhead = position;
 
-    // Follow the playhead smoothly when zoomed in (locked at the 1/4 mark).
-    ensurePlayheadVisibleInView (position);
+    if (allowPlaybackFollow
+        && mixer.isPlaying()
+        && playbackFollowActive
+        && ! waveformInteractionActive)
+    {
+        followPlayheadDuringPlayback (position);
+    }
 
     for (auto& row : rows)
         row->getWaveform().setPlayheadSample (position);
@@ -545,6 +586,31 @@ void MainComponent::refreshPlayheadDisplay()
 
     for (auto& row : rows)
         row->getWaveform().setSelection (hasSelection, start, end);
+}
+
+void MainComponent::togglePlayback()
+{
+    const auto starting = ! mixer.isPlaying();
+    mixer.togglePlayPause();
+
+    if (starting && mixer.isPlaying())
+        beginPlaybackFollow();
+    else if (! mixer.isPlaying())
+        endPlaybackFollow();
+
+    refreshTransportUI();
+}
+
+void MainComponent::goToPlaybackStart()
+{
+    // Range start is the loop in-point when set; otherwise the start of the timeline.
+    mixer.setPositionSamples (mixer.getRangeStart());
+    lastDisplayedPlayhead = -1;
+
+    if (playbackFollowActive)
+        recapturePlaybackFollowAnchor();
+
+    refreshPlayheadDisplay (false);
 }
 
 void MainComponent::clearInOutPoints()
@@ -559,9 +625,21 @@ void MainComponent::clearInOutPoints()
 
 void MainComponent::toggleFullscreen()
 {
+    setFullscreenEnabled (! fullscreen);
+}
+
+void MainComponent::setFullscreenEnabled (bool shouldBeFullscreen)
+{
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
     {
-        fullscreen = ! fullscreen;
+        if (fullscreen == shouldBeFullscreen
+            && ((shouldBeFullscreen && juce::Desktop::getInstance().getKioskModeComponent() == window)
+                || (! shouldBeFullscreen && juce::Desktop::getInstance().getKioskModeComponent() == nullptr)))
+        {
+            return;
+        }
+
+        fullscreen = shouldBeFullscreen;
 
         if (fullscreen)
             juce::Desktop::getInstance().setKioskModeComponent (window);
@@ -569,6 +647,7 @@ void MainComponent::toggleFullscreen()
             juce::Desktop::getInstance().setKioskModeComponent (nullptr);
 
         menuItemsChanged();
+        scheduleConfigSave();
         grabKeyboardFocus();
     }
 }
@@ -605,6 +684,7 @@ void MainComponent::exportMixFile()
 
         const auto wasPlaying = mixer.isPlaying();
         mixer.stop();
+        endPlaybackFollow();
 
         juce::AudioBuffer<float> mix (2, (int) length);
         mixer.renderRangeOffline (mix, start, length);
@@ -644,7 +724,11 @@ void MainComponent::exportMixFile()
         statusLabel.setText ("Exported " + file.getFileName(), juce::dontSendNotification);
 
         if (wasPlaying)
+        {
             mixer.start();
+            beginPlaybackFollow();
+            refreshTransportUI();
+        }
     });
 }
 
@@ -670,7 +754,12 @@ void MainComponent::seekAll (juce::int64 sample)
 {
     mixer.setPositionSamples (sample);
     lastDisplayedPlayhead = -1;
-    refreshPlayheadDisplay();
+
+    // User playhead interaction: update markers without scrolling the view.
+    if (playbackFollowActive)
+        recapturePlaybackFollowAnchor();
+
+    refreshPlayheadDisplay (false);
 }
 
 void MainComponent::setRangeFromWaveform (juce::int64 start, juce::int64 end)
@@ -685,7 +774,11 @@ void MainComponent::setRangeFromWaveform (juce::int64 start, juce::int64 end)
         row->getWaveform().setSelection (hasSelection, rangeStartSample, rangeEndSample);
 
     lastDisplayedPlayhead = -1;
-    refreshPlayheadDisplay();
+
+    if (playbackFollowActive)
+        recapturePlaybackFollowAnchor();
+
+    refreshPlayheadDisplay (false);
     scheduleConfigSave();
 }
 
@@ -782,18 +875,88 @@ void MainComponent::panTimeline (juce::int64 deltaSamples)
     scheduleConfigSave();
 }
 
-void MainComponent::ensurePlayheadVisibleInView (juce::int64 playheadSample)
+void MainComponent::beginPlaybackFollow()
+{
+    const auto total = mixer.getTotalLengthSamples();
+    const auto playheadSample = mixer.getPositionSamples();
+
+    playbackFollowActive = true;
+    playbackFollowFraction = 0.25;
+
+    if (total <= 0 || viewLength <= 0)
+        return;
+
+    const auto viewEnd = viewStart + viewLength;
+    const auto onScreen = playheadSample >= viewStart && playheadSample < viewEnd;
+
+    if (onScreen)
+    {
+        // Keep the playhead where it already sits in the view and scroll under it.
+        playbackFollowFraction = juce::jlimit (0.0, 1.0,
+                                               (double) (playheadSample - viewStart) / (double) viewLength);
+        return;
+    }
+
+    if (viewLength >= total)
+        return;
+
+    // Off-screen at play start: jump once to the 1/4 mark, then follow from there.
+    playbackFollowFraction = 0.25;
+    const auto maxStart = total - viewLength;
+    viewStart = juce::jlimit<juce::int64> (0, maxStart, playheadSample - viewLength / 4);
+    applyTimelineViewToRows();
+}
+
+void MainComponent::endPlaybackFollow()
+{
+    playbackFollowActive = false;
+    waveformInteractionActive = false;
+}
+
+void MainComponent::beginWaveformInteraction()
+{
+    waveformInteractionActive = true;
+}
+
+void MainComponent::endWaveformInteraction()
+{
+    if (! waveformInteractionActive)
+        return;
+
+    waveformInteractionActive = false;
+
+    // Resume follow from wherever the user left the playhead in the view.
+    if (playbackFollowActive && mixer.isPlaying())
+        recapturePlaybackFollowAnchor();
+}
+
+void MainComponent::recapturePlaybackFollowAnchor()
+{
+    if (! playbackFollowActive || viewLength <= 0)
+        return;
+
+    const auto playheadSample = mixer.getPositionSamples();
+    const auto viewEnd = viewStart + viewLength;
+
+    if (playheadSample >= viewStart && playheadSample < viewEnd)
+        playbackFollowFraction = juce::jlimit (0.0, 1.0,
+                                               (double) (playheadSample - viewStart) / (double) viewLength);
+    else
+        playbackFollowFraction = 0.25;
+}
+
+void MainComponent::followPlayheadDuringPlayback (juce::int64 playheadSample)
 {
     const auto total = mixer.getTotalLengthSamples();
 
     if (total <= 0 || viewLength >= total)
         return;
 
-    // Keep the playhead locked at the 1/4 mark while there is room to scroll.
-    // At the start it travels from the left until that mark; at the end the view
-    // pins and the playhead continues toward the right edge.
     const auto maxStart = total - viewLength;
-    const auto targetStart = juce::jlimit<juce::int64> (0, maxStart, playheadSample - viewLength / 4);
+    const auto targetStart = juce::jlimit<juce::int64> (
+        0,
+        maxStart,
+        playheadSample - (juce::int64) std::llround (playbackFollowFraction * (double) viewLength));
 
     if (targetStart == viewStart)
         return;

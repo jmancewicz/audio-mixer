@@ -28,6 +28,8 @@ struct MixerConfig
     juce::int64 viewStart = 0;
     juce::int64 viewLength = 0;
 
+    bool fullscreen = false;
+
     /** Keyed on file name, so files can be added to the folder later. */
     std::map<juce::String, TrackSettings> tracks;
 

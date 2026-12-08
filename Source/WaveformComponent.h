@@ -34,6 +34,9 @@ public:
     std::function<void (juce::int64, double)> onZoom;
     /** Pan the shared view by a signed sample delta. */
     std::function<void (juce::int64)> onPan;
+    /** Fired around mouse/gesture edits so playback follow can pause. */
+    std::function<void()> onInteractionStart;
+    std::function<void()> onInteractionEnd;
 
     void paint (juce::Graphics&) override;
     void resized() override;

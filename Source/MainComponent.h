@@ -5,6 +5,7 @@
 #include "MixerConfig.h"
 #include "MixerEngine.h"
 #include "TrackRowComponent.h"
+#include "TransportIconButton.h"
 
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -52,9 +53,10 @@ private:
     void scheduleConfigSave();
     void updateAudibility();
     void refreshTransportUI();
-    void refreshPlayheadDisplay();
+    void refreshPlayheadDisplay (bool allowPlaybackFollow = true);
     void clearInOutPoints();
     void toggleFullscreen();
+    void setFullscreenEnabled (bool shouldBeFullscreen);
     void exportMixFile();
     void rememberDirectory (const juce::File& directory);
     void restoreLastDirectory();
@@ -68,7 +70,14 @@ private:
     void applyTimelineViewToRows();
     void zoomTimeline (juce::int64 anchorSample, double factor);
     void panTimeline (juce::int64 deltaSamples);
-    void ensurePlayheadVisibleInView (juce::int64 playheadSample);
+    void beginPlaybackFollow();
+    void endPlaybackFollow();
+    void beginWaveformInteraction();
+    void endWaveformInteraction();
+    void recapturePlaybackFollowAnchor();
+    void followPlayheadDuringPlayback (juce::int64 playheadSample);
+    void togglePlayback();
+    void goToPlaybackStart();
     juce::int64 minimumVisibleSamples() const;
 
     juce::AudioDeviceManager deviceManager;
@@ -76,7 +85,8 @@ private:
     MixerEngine mixer;
 
     juce::Label directoryLabel;
-    juce::TextButton playButton { "Play" };
+    TransportIconButton goToStartButton { TransportIconButton::Icon::goToStart };
+    TransportIconButton playButton { TransportIconButton::Icon::play };
     juce::Label speedLabel { {}, "Speed" };
     juce::Slider speedSlider;
     juce::Label statusLabel;
@@ -99,6 +109,10 @@ private:
 
     juce::int64 viewStart = 0;
     juce::int64 viewLength = 1;
+
+    bool playbackFollowActive = false;
+    bool waveformInteractionActive = false;
+    double playbackFollowFraction = 0.25;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };
