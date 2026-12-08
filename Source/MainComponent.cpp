@@ -276,25 +276,30 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
 //==============================================================================
 void MainComponent::openDirectoryChooser()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Select an audio directory",
-                                                       currentDirectory.isDirectory() ? currentDirectory
-                                                                                      : juce::File::getSpecialLocation (juce::File::userHomeDirectory));
+    // On macOS, .logicx projects are file packages. JUCE only enables packages that
+    // match the filter, and canSelectFiles is required to choose them.
+    fileChooser = std::make_unique<juce::FileChooser> (
+        "Select an audio directory or Logic project",
+        currentDirectory.isDirectory() ? currentDirectory
+                                       : juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+        "*.logicx");
 
     constexpr auto flags = juce::FileBrowserComponent::openMode
-                         | juce::FileBrowserComponent::canSelectDirectories;
+                         | juce::FileBrowserComponent::canSelectDirectories
+                         | juce::FileBrowserComponent::canSelectFiles;
 
     fileChooser->launchAsync (flags, [this] (const juce::FileChooser& chooser)
     {
         const auto result = chooser.getResult();
 
-        if (result.isDirectory())
+        if (result.isDirectory() || DirectoryLoader::isLogicxPackage (result))
             loadDirectory (result);
     });
 }
 
 void MainComponent::loadDirectory (const juce::File& directory)
 {
-    if (! directory.isDirectory())
+    if (! directory.isDirectory() && ! DirectoryLoader::isLogicxPackage (directory))
         return;
 
     mixer.stop();

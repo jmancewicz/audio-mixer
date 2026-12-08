@@ -84,10 +84,39 @@ DirectoryLoader::DirectoryLoader (const juce::File& directoryToLoad,
     setStatusMessage ("Reading audio files...");
 }
 
+bool DirectoryLoader::isLogicxPackage (const juce::File& directory)
+{
+    return directory.getFileName().endsWithIgnoreCase (".logicx");
+}
+
+juce::File DirectoryLoader::resolveAudioDirectory (const juce::File& directory)
+{
+    if (isLogicxPackage (directory))
+        return directory.getChildFile ("Media").getChildFile ("Audio Files");
+
+    return directory;
+}
+
 juce::Array<juce::File> DirectoryLoader::findAudioFiles (const juce::File& directory,
                                                          juce::AudioFormatManager& formatManager)
 {
-    auto files = directory.findChildFiles (juce::File::findFiles, false, formatManager.getWildcardForAllFormats());
+    const auto audioDirectory = resolveAudioDirectory (directory);
+    juce::Array<juce::File> files;
+
+    if (! audioDirectory.isDirectory())
+        return files;
+
+    if (isLogicxPackage (directory))
+    {
+        // Logic bounce/region audio lives here as AIFF; skip WAV companions.
+        for (const auto& file : audioDirectory.findChildFiles (juce::File::findFiles, false, "*"))
+            if (file.hasFileExtension ("aif;aiff"))
+                files.add (file);
+    }
+    else
+    {
+        files = audioDirectory.findChildFiles (juce::File::findFiles, false, formatManager.getWildcardForAllFormats());
+    }
 
     struct ByName
     {

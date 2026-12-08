@@ -21,9 +21,17 @@ public:
     TrackList takeTracks() noexcept { return std::move (loadedTracks); }
     const juce::StringArray& getErrors() const noexcept { return errors; }
 
-    /** Audio files in a directory, sorted by name. Not recursive. */
+    /** Audio files for a directory, sorted by name. Not recursive.
+        Logic Pro packages (*.logicx) use Media/Audio Files and AIFF only.
+    */
     static juce::Array<juce::File> findAudioFiles (const juce::File& directory,
                                                    juce::AudioFormatManager& formatManager);
+
+    /** True when the path is a Logic Pro project package. */
+    static bool isLogicxPackage (const juce::File& directory);
+
+    /** Folder that actually contains the audio files for this selection. */
+    static juce::File resolveAudioDirectory (const juce::File& directory);
 
 private:
     std::unique_ptr<MixerTrack> loadFile (const juce::File& file, juce::String& error);
