@@ -1,0 +1,40 @@
+#pragma once
+
+#include "MixerEngine.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+/**
+    Decodes every audio file in a directory into memory, resampling each one to
+    a single common sample rate so that the mixer can play them from one shared
+    playhead.
+*/
+class DirectoryLoader final : public juce::ThreadWithProgressWindow
+{
+public:
+    DirectoryLoader (const juce::File& directoryToLoad,
+                     double targetSampleRate,
+                     juce::AudioFormatManager& formatManager);
+
+    void run() override;
+
+    TrackList takeTracks() noexcept { return std::move (loadedTracks); }
+    const juce::StringArray& getErrors() const noexcept { return errors; }
+
+    /** Audio files in a directory, sorted by name. Not recursive. */
+    static juce::Array<juce::File> findAudioFiles (const juce::File& directory,
+                                                   juce::AudioFormatManager& formatManager);
+
+private:
+    std::unique_ptr<MixerTrack> loadFile (const juce::File& file, juce::String& error);
+
+    const juce::File directory;
+    const double sampleRate;
+    juce::AudioFormatManager& formats;
+
+    TrackList loadedTracks;
+    juce::StringArray errors;
+    juce::int64 totalSamplesLoaded = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DirectoryLoader)
+};

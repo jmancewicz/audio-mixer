@@ -1,0 +1,78 @@
+#include "MixerConfig.h"
+
+namespace
+{
+    const char* configFileName = "audio-mixer.json";
+}
+
+juce::File MixerConfig::getFileFor (const juce::File& directory)
+{
+    return directory.getChildFile (configFileName);
+}
+
+MixerConfig MixerConfig::load (const juce::File& directory)
+{
+    MixerConfig config;
+
+    const auto file = getFileFor (directory);
+
+    if (! file.existsAsFile())
+        return config;
+
+    const auto parsed = juce::JSON::parse (file.loadFileAsString());
+    auto* root = parsed.getDynamicObject();
+
+    if (root == nullptr)
+        return config;
+
+    if (root->hasProperty ("playbackSpeed"))
+        config.playbackSpeed = juce::jlimit (0.1, 1.0, (double) root->getProperty ("playbackSpeed"));
+
+    if (auto* trackObjects = root->getProperty ("tracks").getDynamicObject())
+    {
+        for (const auto& entry : trackObjects->getProperties())
+        {
+            auto* values = entry.value.getDynamicObject();
+
+            if (values == nullptr)
+                continue;
+
+            TrackSettings settings;
+
+            if (values->hasProperty ("volume"))
+                settings.volume = juce::jlimit (0.0f, 1.0f, (float) (double) values->getProperty ("volume"));
+
+            settings.mute = values->getProperty ("mute");
+            settings.solo = values->getProperty ("solo");
+
+            config.tracks[entry.name.toString()] = settings;
+        }
+    }
+
+    return config;
+}
+
+bool MixerConfig::save (const juce::File& directory) const
+{
+    if (! directory.isDirectory())
+        return false;
+
+    auto* trackObjects = new juce::DynamicObject();
+
+    for (const auto& track : tracks)
+    {
+        auto* values = new juce::DynamicObject();
+        values->setProperty ("volume", (double) track.second.volume);
+        values->setProperty ("mute", track.second.mute);
+        values->setProperty ("solo", track.second.solo);
+
+        trackObjects->setProperty (track.first, juce::var (values));
+    }
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty ("version", 1);
+    root->setProperty ("playbackSpeed", playbackSpeed);
+    root->setProperty ("tracks", juce::var (trackObjects));
+
+    return getFileFor (directory).replaceWithText (juce::JSON::toString (juce::var (root)));
+}

@@ -1,0 +1,30 @@
+#pragma once
+
+#include <map>
+
+#include <juce_core/juce_core.h>
+
+/** Mixer state for a single audio file. */
+struct TrackSettings
+{
+    float volume = 1.0f;
+    bool mute = false;
+    bool solo = false;
+};
+
+/**
+    The settings file that lives in the audio directory itself, so a folder of
+    audio carries its own mix.
+*/
+struct MixerConfig
+{
+    double playbackSpeed = 1.0;
+
+    /** Keyed on file name, so files can be added to the folder later. */
+    std::map<juce::String, TrackSettings> tracks;
+
+    static juce::File getFileFor (const juce::File& directory);
+    static MixerConfig load (const juce::File& directory);
+
+    bool save (const juce::File& directory) const;
+};
