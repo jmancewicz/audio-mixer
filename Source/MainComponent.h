@@ -61,6 +61,9 @@ private:
     void seekAll (juce::int64 sample);
     void setRangeFromWaveform (juce::int64 start, juce::int64 end);
     void setLoopFromPlayhead (juce::int64 sample);
+    void nudgeLoopInPoint (juce::int64 deltaSamples);
+    void nudgeLoopOutPoint (juce::int64 deltaSamples);
+    juce::int64 loopNudgeStepSamples() const;
     void resetTimelineView();
     void applyTimelineViewToRows();
     void zoomTimeline (juce::int64 anchorSample, double factor);

@@ -245,6 +245,29 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
         return true;
     }
 
+    const auto isLeft = key.isKeyCode (juce::KeyPress::leftKey);
+    const auto isRight = key.isKeyCode (juce::KeyPress::rightKey);
+
+    if (isLeft || isRight)
+    {
+        const auto step = loopNudgeStepSamples() * (isRight ? 1 : -1);
+        const auto mods = key.getModifiers();
+
+        // Option/Alt arrows nudge the in point; Ctrl/Cmd arrows nudge the out point.
+        // Leave plain arrows alone so focused sliders keep their normal behavior.
+        if (mods.isCommandDown() || mods.isCtrlDown())
+        {
+            nudgeLoopOutPoint (step);
+            return true;
+        }
+
+        if (mods.isAltDown())
+        {
+            nudgeLoopInPoint (step);
+            return true;
+        }
+    }
+
     return false;
 }
 
@@ -666,6 +689,42 @@ void MainComponent::setRangeFromWaveform (juce::int64 start, juce::int64 end)
 void MainComponent::setLoopFromPlayhead (juce::int64 sample)
 {
     setRangeFromWaveform (mixer.getPositionSamples(), sample);
+}
+
+juce::int64 MainComponent::loopNudgeStepSamples() const
+{
+    // One pixel in the current zoom, or 1 ms if the waveform width isn't ready.
+    if (! rows.empty())
+    {
+        const auto width = rows.front()->getWaveform().getWidth();
+
+        if (width > 0 && viewLength > 0)
+            return juce::jmax<juce::int64> (1, viewLength / width);
+    }
+
+    const auto rate = mixer.getProjectSampleRate() > 0.0 ? mixer.getProjectSampleRate() : 48000.0;
+    return juce::jmax<juce::int64> (1, (juce::int64) std::llround (rate * 0.001));
+}
+
+void MainComponent::nudgeLoopInPoint (juce::int64 deltaSamples)
+{
+    if (! mixer.hasRange())
+        return;
+
+    const auto outPoint = mixer.getRangeEnd();
+    const auto nudgedIn = juce::jlimit<juce::int64> (0, outPoint - 2, mixer.getRangeStart() + deltaSamples);
+    setRangeFromWaveform (nudgedIn, outPoint);
+}
+
+void MainComponent::nudgeLoopOutPoint (juce::int64 deltaSamples)
+{
+    if (! mixer.hasRange())
+        return;
+
+    const auto inPoint = mixer.getRangeStart();
+    const auto total = mixer.getTotalLengthSamples();
+    const auto nudgedOut = juce::jlimit<juce::int64> (inPoint + 2, total, mixer.getRangeEnd() + deltaSamples);
+    setRangeFromWaveform (inPoint, nudgedOut);
 }
 
 void MainComponent::resetTimelineView()
