@@ -32,7 +32,10 @@ class AudioMixerApplication final : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override { return "Audio Mixer"; }
-    const juce::String getApplicationVersion() override { return "1.0.0"; }
+    const juce::String getApplicationVersion() override
+    {
+        return juce::String (JUCE_APPLICATION_VERSION_STRING) + " (" + AUDIO_MIXER_BUILD_ID + ")";
+    }
     bool moreThanOneInstanceAllowed() override { return true; }
 
     void initialise (const juce::String&) override

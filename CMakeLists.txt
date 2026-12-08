@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
 
 project(AudioMixer VERSION 1.0.0 LANGUAGES C CXX)
+string(TIMESTAMP AUDIO_MIXER_BUILD_ID "%Y%m%d-%H%M%S")
+string(TIMESTAMP AUDIO_MIXER_BUILD_SEQ "%H%M%S")
+set(AUDIO_MIXER_BUILD_VERSION
+    "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${AUDIO_MIXER_BUILD_SEQ}")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,6 +19,8 @@ juce_add_gui_app(AudioMixer
     PRODUCT_NAME "Audio Mixer"
     COMPANY_NAME "AudioMixer"
     BUNDLE_ID "com.audiomixer.app"
+    VERSION "${PROJECT_VERSION}"
+    BUILD_VERSION "${AUDIO_MIXER_BUILD_VERSION}"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/AudioMixerIcon.png"
     MICROPHONE_PERMISSION_ENABLED FALSE)
 
@@ -33,8 +39,9 @@ target_compile_definitions(AudioMixer PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_MODAL_LOOPS_PERMITTED=1
+    AUDIO_MIXER_BUILD_ID="${AUDIO_MIXER_BUILD_ID}"
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:AudioMixer,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:AudioMixer,JUCE_VERSION>")
+    JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
 
 target_link_libraries(AudioMixer PRIVATE
     juce::juce_audio_basics
@@ -49,6 +56,22 @@ target_link_libraries(AudioMixer PRIVATE
     juce::juce_gui_basics
     juce::juce_gui_extra
     PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags)
+
+add_executable(TimeStretcherSineTest
+    Source/TimeStretcherSineTest.cpp
+    Source/TimeStretcher.cpp)
+
+target_compile_definitions(TimeStretcherSineTest PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_link_libraries(TimeStretcherSineTest PRIVATE
+    juce::juce_audio_basics
+    juce::juce_dsp
+    juce::juce_core
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)

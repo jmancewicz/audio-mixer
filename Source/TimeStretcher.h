@@ -42,8 +42,9 @@ private:
     {
         std::vector<float> lastAnalysisPhase;
         std::vector<float> synthesisPhase;
-        juce::HeapBlock<float> fftWorkspace; // 2 * fftSize interleaved
-        juce::HeapBlock<float> timeDomain;   // fftSize
+    std::vector<juce::dsp::Complex<float>> fftIn;
+    std::vector<juce::dsp::Complex<float>> fftSpectrum;
+    std::vector<juce::dsp::Complex<float>> fftOut;
     };
 
     int channels = 0;

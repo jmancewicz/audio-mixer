@@ -1,6 +1,7 @@
 #include "TimeStretcher.h"
 
 #include <cmath>
+#include <complex>
 #include <cstring>
 
 float TimeStretcher::principalArgument (float phase) noexcept
@@ -40,7 +41,19 @@ void TimeStretcher::prepare (int numChannels, double sampleRate)
 
 void TimeStretcher::ensureChannelState (int numChannels)
 {
-    channels = juce::jmax (1, numChannels);
+    const auto requiredChannels = juce::jmax (1, numChannels);
+
+    if (requiredChannels == channels
+        && (int) channelStates.size() == requiredChannels
+        && ola.getNumChannels() == requiredChannels
+        && ola.getNumSamples() == fftSize
+        && inputScratch.getNumChannels() == requiredChannels
+        && outputFifo.getNumChannels() == requiredChannels)
+    {
+        return;
+    }
+
+    channels = requiredChannels;
 
     while ((int) channelStates.size() < channels)
         channelStates.push_back (std::make_unique<ChannelState>());
@@ -51,13 +64,18 @@ void TimeStretcher::ensureChannelState (int numChannels)
     {
         state->lastAnalysisPhase.assign ((size_t) numBins, 0.0f);
         state->synthesisPhase.assign ((size_t) numBins, 0.0f);
-        state->fftWorkspace.allocate ((size_t) (fftSize * 2), true);
-        state->timeDomain.allocate ((size_t) fftSize, true);
+        state->fftIn.assign ((size_t) fftSize, {});
+        state->fftSpectrum.assign ((size_t) fftSize, {});
+        state->fftOut.assign ((size_t) fftSize, {});
     }
 
     ola.setSize (channels, fftSize, false, true, true);
     inputScratch.setSize (channels, fftSize, false, true, true);
     outputFifo.setSize (channels, fftSize * 4, false, true, true);
+    fifoRead = 0;
+    fifoWrite = 0;
+    fifoCount = 0;
+    firstFrame = true;
 }
 
 void TimeStretcher::reset (double sourcePositionSamples)
@@ -88,21 +106,17 @@ void TimeStretcher::synthesiseGrain (const SourceReader& readSource, int numChan
     for (int ch = 0; ch < numChannels; ++ch)
     {
         auto& state = *channelStates[(size_t) ch];
-        auto* time = state.timeDomain.getData();
-        auto* workspace = state.fftWorkspace.getData();
         const auto* src = inputScratch.getReadPointer (ch);
 
         for (int i = 0; i < fftSize; ++i)
-            time[i] = src[i] * window[i];
+            state.fftIn[(size_t) i] = { src[i] * window[i], 0.0f };
 
-        juce::FloatVectorOperations::clear (workspace, fftSize * 2);
-        juce::FloatVectorOperations::copy (workspace, time, fftSize);
-        fft->performRealOnlyForwardTransform (workspace, true);
+        fft->perform (state.fftIn.data(), state.fftSpectrum.data(), false);
 
         for (int k = 0; k < numBins; ++k)
         {
-            const auto re = workspace[k * 2];
-            const auto im = workspace[k * 2 + 1];
+            const auto re = state.fftSpectrum[(size_t) k].real();
+            const auto im = state.fftSpectrum[(size_t) k].imag();
             const auto mag = std::sqrt (re * re + im * im);
             const auto phase = std::atan2 (im, re);
             const auto omega = binCentreFrequency[(size_t) k];
@@ -122,17 +136,20 @@ void TimeStretcher::synthesiseGrain (const SourceReader& readSource, int numChan
                 state.lastAnalysisPhase[(size_t) k] = phase;
             }
 
-            workspace[k * 2] = mag * std::cos (state.synthesisPhase[(size_t) k]);
-            workspace[k * 2 + 1] = mag * std::sin (state.synthesisPhase[(size_t) k]);
+            const auto s = state.synthesisPhase[(size_t) k];
+            state.fftSpectrum[(size_t) k] = { mag * std::cos (s), mag * std::sin (s) };
         }
 
-        fft->performRealOnlyInverseTransform (workspace);
-        juce::FloatVectorOperations::copy (time, workspace, fftSize);
+        for (int k = numBins; k < fftSize; ++k)
+            state.fftSpectrum[(size_t) k] = std::conj (state.fftSpectrum[(size_t) (fftSize - k)]);
+
+        fft->perform (state.fftSpectrum.data(), state.fftOut.data(), true);
 
         auto* olaChannel = ola.getWritePointer (ch);
 
+        // juce::dsp::FFT already applies 1/N on inverse transforms.
         for (int i = 0; i < fftSize; ++i)
-            olaChannel[i] += time[i] * window[i];
+            olaChannel[i] += state.fftOut[(size_t) i].real() * window[i];
     }
 
     firstFrame = false;
