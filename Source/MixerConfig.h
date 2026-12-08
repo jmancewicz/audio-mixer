@@ -14,11 +14,19 @@ struct TrackSettings
 
 /**
     The settings file that lives in the audio directory itself, so a folder of
-    audio carries its own mix.
+    audio carries its own mix, loop and view.
 */
 struct MixerConfig
 {
     double playbackSpeed = 1.0;
+
+    /** Loop region in samples; both -1 means no loop. */
+    juce::int64 loopStart = -1;
+    juce::int64 loopEnd = -1;
+
+    /** Timeline view window; viewLength <= 0 means "show everything". */
+    juce::int64 viewStart = 0;
+    juce::int64 viewLength = 0;
 
     /** Keyed on file name, so files can be added to the folder later. */
     std::map<juce::String, TrackSettings> tracks;

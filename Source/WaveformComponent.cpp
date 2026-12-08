@@ -26,6 +26,13 @@ void WaveformComponent::setTrack (MixerTrack* trackToDraw, juce::int64 lengthOfT
 {
     track = trackToDraw;
     timelineLength = lengthOfTimeline;
+
+    if (viewLength <= 0 || viewStart + viewLength > timelineLength)
+    {
+        viewStart = 0;
+        viewLength = juce::jmax<juce::int64> (1, timelineLength);
+    }
+
     renderWaveformImage();
     repaint();
 }
@@ -40,23 +47,38 @@ void WaveformComponent::setDimmed (bool shouldBeDimmed)
     repaint();
 }
 
+void WaveformComponent::setViewRange (juce::int64 viewStartSample, juce::int64 viewLengthSamples)
+{
+    const auto start = juce::jmax<juce::int64> (0, viewStartSample);
+    const auto length = juce::jmax<juce::int64> (1, viewLengthSamples);
+
+    if (viewStart == start && viewLength == length)
+        return;
+
+    viewStart = start;
+    viewLength = length;
+    playheadX = sampleToX (playheadSample);
+    renderWaveformImage();
+    repaint();
+}
+
 //==============================================================================
 juce::int64 WaveformComponent::xToSample (float x) const
 {
     if (getWidth() <= 0)
-        return 0;
+        return viewStart;
 
     const auto proportion = juce::jlimit (0.0, 1.0, (double) x / (double) getWidth());
-    return (juce::int64) std::llround (proportion * (double) timelineLength);
+    return viewStart + (juce::int64) std::llround (proportion * (double) viewLength);
 }
 
 float WaveformComponent::sampleToX (juce::int64 samplePosition) const
 {
-    if (timelineLength <= 0)
+    if (viewLength <= 0)
         return 0.0f;
 
-    const auto proportion = (double) samplePosition / (double) timelineLength;
-    return (float) (juce::jlimit (0.0, 1.0, proportion) * (double) getWidth());
+    const auto proportion = (double) (samplePosition - viewStart) / (double) viewLength;
+    return (float) (proportion * (double) getWidth());
 }
 
 void WaveformComponent::setPlayheadSample (juce::int64 samplePosition)
@@ -67,6 +89,10 @@ void WaveformComponent::setPlayheadSample (juce::int64 samplePosition)
     const auto previousX = playheadX;
     playheadSample = samplePosition;
     playheadX = sampleToX (samplePosition);
+
+    // Skip the cheap strip repaint when the playhead is off-screen.
+    if ((previousX < 0.0f && playheadX < 0.0f) || (previousX > (float) getWidth() && playheadX > (float) getWidth()))
+        return;
 
     const auto from = (int) std::floor (juce::jmin (previousX, playheadX)) - 2;
     const auto to = (int) std::ceil (juce::jmax (previousX, playheadX)) + 2;
@@ -109,16 +135,16 @@ void WaveformComponent::renderWaveformImage()
     g.setColour (backgroundColour);
     g.fillAll();
 
-    if (track == nullptr || timelineLength <= 0)
+    if (track == nullptr || timelineLength <= 0 || viewLength <= 0)
         return;
 
     const auto trackLength = (juce::int64) track->audio.getNumSamples();
-    const auto trackEndX = (int) std::ceil (sampleToX (trackLength));
+    const auto trackEndX = sampleToX (trackLength);
 
-    if (trackEndX < width)
+    if (trackEndX < (float) width)
     {
         g.setColour (pastEndColour);
-        g.fillRect (trackEndX, 0, width - trackEndX, height);
+        g.fillRect (trackEndX, 0.0f, (float) width - trackEndX, (float) height);
     }
 
     const auto centreY = (float) height * 0.5f;
@@ -133,14 +159,19 @@ void WaveformComponent::renderWaveformImage()
     g.setColour (dimmed ? waveDimmedColour : waveColour);
 
     const auto halfHeight = centreY * 0.94f;
+    const auto drawUntil = juce::jmin (width, (int) std::ceil (trackEndX));
 
-    for (int x = 0; x < juce::jmin (width, trackEndX); ++x)
+    for (int x = 0; x < drawUntil; ++x)
     {
         const auto firstSample = xToSample ((float) x);
         const auto lastSample = xToSample ((float) (x + 1));
 
+        if (firstSample >= trackLength)
+            break;
+
         auto firstBin = juce::jlimit<juce::int64> (0, numBins - 1, firstSample * numBins / trackLength);
-        auto lastBin = juce::jlimit<juce::int64> (firstBin + 1, numBins, lastSample * numBins / trackLength + 1);
+        auto lastBin = juce::jlimit<juce::int64> (firstBin + 1, numBins,
+                                                  juce::jmin (trackLength, lastSample) * numBins / trackLength + 1);
 
         auto low = 0.0f;
         auto high = 0.0f;
@@ -166,25 +197,45 @@ void WaveformComponent::paint (juce::Graphics& g)
         g.fillAll (backgroundColour);
 
     const auto height = (float) getHeight();
+    const auto width = (float) getWidth();
 
     if (selectionActive)
     {
-        const auto from = sampleToX (selectionStart);
-        const auto to = sampleToX (selectionEnd);
+        const auto from = juce::jlimit (0.0f, width, sampleToX (selectionStart));
+        const auto to = juce::jlimit (0.0f, width, sampleToX (selectionEnd));
 
-        g.setColour (selectionFillColour);
-        g.fillRect (from, 0.0f, juce::jmax (1.0f, to - from), height);
+        if (to > from)
+        {
+            g.setColour (selectionFillColour);
+            g.fillRect (from, 0.0f, to - from, height);
 
-        g.setColour (selectionEdgeColour);
-        g.fillRect (from, 0.0f, 1.0f, height);
-        g.fillRect (to - 1.0f, 0.0f, 1.0f, height);
+            g.setColour (selectionEdgeColour);
+
+            if (sampleToX (selectionStart) >= 0.0f && sampleToX (selectionStart) <= width)
+                g.fillRect (from, 0.0f, 1.0f, height);
+
+            if (sampleToX (selectionEnd) >= 0.0f && sampleToX (selectionEnd) <= width)
+                g.fillRect (to - 1.0f, 0.0f, 1.0f, height);
+        }
     }
 
-    g.setColour (playheadColour);
-    g.fillRect (playheadX - 0.5f, 0.0f, 1.5f, height);
+    if (playheadX >= 0.0f && playheadX <= width)
+    {
+        g.setColour (playheadColour);
+        g.fillRect (playheadX - 0.5f, 0.0f, 1.5f, height);
+    }
 }
 
 //==============================================================================
+void WaveformComponent::zoomByFactor (float x, double factor)
+{
+    if (onZoom == nullptr || timelineLength <= 0)
+        return;
+
+    // magnify scaleFactor > 1 means enlarge; convert to zoom-in factor.
+    onZoom (xToSample (x), factor);
+}
+
 void WaveformComponent::mouseDown (const juce::MouseEvent& event)
 {
     if (track == nullptr || timelineLength <= 0)
@@ -198,6 +249,10 @@ void WaveformComponent::mouseDown (const juce::MouseEvent& event)
 void WaveformComponent::mouseDrag (const juce::MouseEvent& event)
 {
     if (track == nullptr || timelineLength <= 0)
+        return;
+
+    // Shift-click is reserved for playhead-relative looping, not drag-select.
+    if (event.mods.isShiftDown())
         return;
 
     if (! dragIsSelection && std::abs (event.position.x - dragAnchorX) < dragThresholdPixels)
@@ -214,15 +269,49 @@ void WaveformComponent::mouseUp (const juce::MouseEvent& event)
     if (track == nullptr || timelineLength <= 0)
         return;
 
+    const auto sample = xToSample ((float) event.position.x);
+
     if (dragIsSelection)
     {
         if (onRangeDragged != nullptr)
-            onRangeDragged (dragAnchorSample, xToSample ((float) event.position.x));
+            onRangeDragged (dragAnchorSample, sample);
+    }
+    else if (event.mods.isShiftDown())
+    {
+        if (onLoopToPlayhead != nullptr)
+            onLoopToPlayhead (sample);
     }
     else if (onSeek != nullptr)
     {
-        onSeek (xToSample ((float) event.position.x));
+        onSeek (sample);
     }
 
     dragIsSelection = false;
+}
+
+void WaveformComponent::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+{
+    // Two-finger vertical scroll zooms time; horizontal scroll pans.
+    if (std::abs (wheel.deltaY) >= std::abs (wheel.deltaX) && std::abs (wheel.deltaY) > 0.0f)
+    {
+        const auto factor = wheel.deltaY > 0.0f ? (1.0 + (double) wheel.deltaY)
+                                                : (1.0 / (1.0 - (double) wheel.deltaY));
+        zoomByFactor ((float) event.position.x, juce::jlimit (0.5, 2.0, factor));
+        return;
+    }
+
+    if (onPan != nullptr && std::abs (wheel.deltaX) > 0.0f)
+    {
+        const auto deltaSamples = (juce::int64) std::llround (-(double) wheel.deltaX * (double) viewLength);
+        onPan (deltaSamples);
+        return;
+    }
+
+    Component::mouseWheelMove (event, wheel);
+}
+
+void WaveformComponent::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
+{
+    if (scaleFactor > 0.0f && ! juce::approximatelyEqual (scaleFactor, 1.0f))
+        zoomByFactor ((float) event.position.x, (double) scaleFactor);
 }

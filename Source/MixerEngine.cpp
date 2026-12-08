@@ -29,6 +29,8 @@ namespace
 
         return ((a * frac + b) * frac + c) * frac + y1;
     }
+
+    constexpr double speedBypassEpsilon = 0.001;
 }
 
 //==============================================================================
@@ -43,6 +45,7 @@ void MixerEngine::setTracks (TrackList&& newTracks, double sampleRateOfTracks)
         const juce::SpinLock::ScopedLockType lock (trackLock);
         tracks = std::move (newTracks);
         projectSampleRate = sampleRateOfTracks;
+        stretcher.prepare (2, sampleRateOfTracks > 0.0 ? sampleRateOfTracks : 48000.0);
     }
 
     totalLength.store (longest);
@@ -50,6 +53,8 @@ void MixerEngine::setTracks (TrackList&& newTracks, double sampleRateOfTracks)
     playhead.store (0.0);
     rangeStart.store (-1);
     rangeEnd.store (-1);
+    looping.store (false);
+    stretcherNeedsReset.store (true);
 }
 
 void MixerEngine::clearTracks()
@@ -111,17 +116,22 @@ void MixerEngine::setRange (juce::int64 start, juce::int64 end)
 
     rangeStart.store (from);
     rangeEnd.store (to);
+    looping.store (true);
 
     const auto position = playhead.load();
 
     if (position < (double) from || position > (double) to)
+    {
         playhead.store ((double) from);
+        stretcherNeedsReset.store (true);
+    }
 }
 
 void MixerEngine::clearRange()
 {
     rangeStart.store (-1);
     rangeEnd.store (-1);
+    looping.store (false);
 }
 
 //==============================================================================
@@ -136,7 +146,10 @@ void MixerEngine::start()
 
     // Starting from the end of the range rewinds rather than playing nothing.
     if (position < from || position >= to - 1.0)
+    {
         playhead.store (from);
+        stretcherNeedsReset.store (true);
+    }
 
     playing.store (true);
 }
@@ -160,11 +173,24 @@ void MixerEngine::setPositionSamples (juce::int64 newPosition)
     const auto to = getRangeEnd();
 
     playhead.store ((double) juce::jlimit (from, juce::jmax (from, to), clampToTimeline (newPosition)));
+    stretcherNeedsReset.store (true);
 }
 
 void MixerEngine::setSpeed (double newSpeed)
 {
-    speed.store (juce::jlimit (0.1, 1.0, newSpeed));
+    const auto limited = juce::jlimit (0.1, 1.0, newSpeed);
+
+    if (! juce::approximatelyEqual (limited, speed.load()))
+    {
+        speed.store (limited);
+        stretcherNeedsReset.store (true);
+    }
+}
+
+void MixerEngine::resetStretcherToPlayhead()
+{
+    stretcher.reset (playhead.load());
+    stretcherNeedsReset.store (false);
 }
 
 //==============================================================================
@@ -239,6 +265,22 @@ void MixerEngine::addTracksInto (float* const* outputChannelData,
     }
 }
 
+void MixerEngine::readMixedSource (float* const* destination,
+                                   int numChannels,
+                                   juce::int64 startSample,
+                                   int numSourceSamples) const
+{
+    for (int ch = 0; ch < numChannels; ++ch)
+        if (destination[ch] != nullptr)
+            juce::FloatVectorOperations::clear (destination[ch], numSourceSamples);
+
+    if (numSourceSamples <= 0)
+        return;
+
+    // Source for the stretcher is always mixed at 1x; tempo comes from WSOLA.
+    addTracksInto (destination, numChannels, 0, numSourceSamples, (double) startSample, 1.0);
+}
+
 void MixerEngine::renderRangeOffline (juce::AudioBuffer<float>& destination,
                                       juce::int64 startSample,
                                       juce::int64 numSamples) const
@@ -260,6 +302,13 @@ void MixerEngine::audioDeviceAboutToStart (juce::AudioIODevice* device)
     deviceSampleRate.store (rate);
 
     const juce::SpinLock::ScopedLockType lock (trackLock);
+
+    const auto outs = juce::jmax (2, device != nullptr ? device->getActiveOutputChannels().countNumberOfSetBits() : 2);
+    const auto block = device != nullptr ? device->getCurrentBufferSizeSamples() : 2048;
+
+    stretcher.prepare (outs, rate > 0.0 ? rate : (projectSampleRate > 0.0 ? projectSampleRate : 48000.0));
+    stretchOutput.setSize (outs, juce::jmax (block, 2048));
+    stretcherNeedsReset.store (true);
 
     if (! tracks.empty() && projectSampleRate > 0.0 && ! juce::exactlyEqual (projectSampleRate, rate))
         if (onSampleRateMismatch != nullptr)
@@ -297,36 +346,138 @@ void MixerEngine::audioDeviceIOCallbackWithContext (const float* const*,
     auto position = playhead.load();
 
     if (position < from || position >= to)
-        position = from;
-
-    auto written = 0;
-
-    while (written < numSamples)
     {
-        const auto sourceSamplesLeft = to - position;
-
-        if (sourceSamplesLeft <= 0.0)
-        {
-            if (! looping.load())
-            {
-                playing.store (false);
-                position = to;
-                break;
-            }
-
-            position = from;
-            continue;
-        }
-
-        const auto outputSamplesLeftInRange = (int) std::ceil (sourceSamplesLeft / ratio);
-        const auto chunk = juce::jmax (1, juce::jmin (numSamples - written, outputSamplesLeftInRange));
-
-        // One call, one playhead, all tracks: this is what keeps them in sync.
-        addTracksInto (outputChannelData, numOutputChannels, written, chunk, position, ratio);
-
-        position += (double) chunk * ratio;
-        written += chunk;
+        position = from;
+        playhead.store (position);
+        stretcherNeedsReset.store (true);
     }
 
-    playhead.store (position);
+    if (stretcherNeedsReset.load())
+        resetStretcherToPlayhead();
+
+    const auto useStretcher = std::abs (ratio - 1.0) > speedBypassEpsilon;
+
+    if (! useStretcher)
+    {
+        auto written = 0;
+
+        while (written < numSamples)
+        {
+            const auto sourceSamplesLeft = to - position;
+
+            if (sourceSamplesLeft <= 0.0)
+            {
+                if (! looping.load())
+                {
+                    playing.store (false);
+                    position = to;
+                    break;
+                }
+
+                position = from;
+                continue;
+            }
+
+            const auto chunk = juce::jmax (1, juce::jmin (numSamples - written, (int) std::ceil (sourceSamplesLeft)));
+
+            addTracksInto (outputChannelData, numOutputChannels, written, chunk, position, 1.0);
+
+            position += (double) chunk;
+            written += chunk;
+        }
+
+        playhead.store (position);
+        return;
+    }
+
+    // Pitch-preserving path: mix at 1x into the stretcher, advance playhead by
+    // the source samples it consumes so every track stays on one shared clock.
+    if (stretchOutput.getNumChannels() < numOutputChannels || stretchOutput.getNumSamples() < numSamples)
+        stretchOutput.setSize (numOutputChannels, numSamples, false, false, true);
+
+    stretchOutput.clear();
+
+    const auto rangeStartSample = (juce::int64) from;
+    const auto rangeEndSample = (juce::int64) to;
+    const auto rangeLength = juce::jmax<juce::int64> (1, rangeEndSample - rangeStartSample);
+    const auto shouldLoop = looping.load();
+
+    stretcher.process (
+        [this, rangeStartSample, rangeEndSample, rangeLength, shouldLoop] (float* const* destination,
+                                                                          int numChannels,
+                                                                          juce::int64 startSample,
+                                                                          int numSourceSamples)
+        {
+            for (int ch = 0; ch < numChannels; ++ch)
+                if (destination[ch] != nullptr)
+                    juce::FloatVectorOperations::clear (destination[ch], numSourceSamples);
+
+            auto remaining = numSourceSamples;
+            auto destOffset = 0;
+            auto cursor = startSample;
+
+            float* channelPointers[8] {};
+
+            while (remaining > 0)
+            {
+                if (cursor >= rangeEndSample || cursor < rangeStartSample)
+                {
+                    if (! shouldLoop)
+                        break;
+
+                    const auto wrapped = (cursor - rangeStartSample) % rangeLength;
+                    cursor = rangeStartSample + (wrapped < 0 ? wrapped + rangeLength : wrapped);
+                }
+
+                const auto available = (int) juce::jmin ((juce::int64) remaining, rangeEndSample - cursor);
+
+                if (available <= 0)
+                    break;
+
+                const auto channelsToWrite = juce::jmin (numChannels, 8);
+
+                for (int ch = 0; ch < channelsToWrite; ++ch)
+                    channelPointers[ch] = destination[ch] + destOffset;
+
+                readMixedSource (channelPointers, channelsToWrite, cursor, available);
+
+                cursor += available;
+                destOffset += available;
+                remaining -= available;
+            }
+        },
+        stretchOutput.getArrayOfWritePointers(),
+        numOutputChannels,
+        numSamples,
+        ratio);
+
+    for (int ch = 0; ch < numOutputChannels; ++ch)
+        if (outputChannelData[ch] != nullptr)
+            juce::FloatVectorOperations::copy (outputChannelData[ch],
+                                               stretchOutput.getReadPointer (ch),
+                                               numSamples);
+
+    position = stretcher.getSourcePosition();
+
+    if (position >= to)
+    {
+        if (looping.load())
+        {
+            // Keep looping: wrap and refresh stretcher state at the in point.
+            const auto overshoot = position - to;
+            position = from + std::fmod (overshoot, to - from);
+            playhead.store (position);
+            stretcher.reset (position);
+        }
+        else
+        {
+            playing.store (false);
+            playhead.store (to);
+            stretcherNeedsReset.store (true);
+        }
+    }
+    else
+    {
+        playhead.store (position);
+    }
 }

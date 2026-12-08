@@ -1,5 +1,7 @@
 #pragma once
 
+#include "TimeStretcher.h"
+
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -44,6 +46,8 @@ using TrackList = std::vector<std::unique_ptr<MixerTrack>>;
     every track is decoded to the same sample rate up front, and a single
     playhead is used to index into all of them within one device callback. No
     track has its own clock, stream or buffer, so there is nothing to drift.
+
+    Speed changes use WSOLA so tempo moves without pitch shift.
 */
 class MixerEngine final : public juce::AudioIODeviceCallback
 {
@@ -76,7 +80,7 @@ public:
     void setPositionSamples (juce::int64 newPosition);
 
     //==============================================================================
-    /** Sets the play range. Positions are clamped and ordered. */
+    /** Sets the play/loop range. Positions are clamped and ordered. */
     void setRange (juce::int64 start, juce::int64 end);
     void clearRange();
     bool hasRange() const noexcept;
@@ -87,7 +91,9 @@ public:
     juce::int64 getRangeEnd() const noexcept;
 
     //==============================================================================
-    /** Playback speed as a fraction of normal, e.g. 0.5 for half speed. */
+    /** Playback speed as a fraction of normal, e.g. 0.5 for half speed.
+        Pitch is preserved; only tempo changes.
+    */
     void setSpeed (double newSpeed);
     double getSpeed() const noexcept { return speed.load(); }
 
@@ -124,7 +130,13 @@ private:
                         double startPosition,
                         double speedRatio) const;
 
+    void readMixedSource (float* const* destination,
+                          int numChannels,
+                          juce::int64 startSample,
+                          int numSourceSamples) const;
+
     juce::int64 clampToTimeline (juce::int64 position) const;
+    void resetStretcherToPlayhead();
 
     /** Guards the track list. The audio thread only ever tries the lock. */
     mutable juce::SpinLock trackLock;
@@ -142,6 +154,10 @@ private:
     std::atomic<juce::int64> rangeEnd { -1 };
 
     std::atomic<double> deviceSampleRate { 0.0 };
+
+    TimeStretcher stretcher;
+    juce::AudioBuffer<float> stretchOutput;
+    std::atomic<bool> stretcherNeedsReset { true };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MixerEngine)
 };

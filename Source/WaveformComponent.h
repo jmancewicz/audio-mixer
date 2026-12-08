@@ -18,13 +18,22 @@ public:
     void setTrack (MixerTrack* trackToDraw, juce::int64 lengthOfTimeline);
     void setDimmed (bool shouldBeDimmed);
 
+    /** Visible window on the shared timeline, shared by every waveform. */
+    void setViewRange (juce::int64 viewStartSample, juce::int64 viewLengthSamples);
+
     void setPlayheadSample (juce::int64 samplePosition);
     void setSelection (bool hasSelection, juce::int64 start, juce::int64 end);
 
-    /** Called for a click with no drag. */
+    /** Called for a click with no drag (no shift). */
     std::function<void (juce::int64)> onSeek;
+    /** Shift-click: set loop region between the playhead and this sample. */
+    std::function<void (juce::int64)> onLoopToPlayhead;
     /** Called continuously while dragging out a range. */
     std::function<void (juce::int64, juce::int64)> onRangeDragged;
+    /** Pinch/scroll zoom around an anchor sample. Factor > 1 zooms in. */
+    std::function<void (juce::int64, double)> onZoom;
+    /** Pan the shared view by a signed sample delta. */
+    std::function<void (juce::int64)> onPan;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -32,14 +41,19 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scaleFactor) override;
 
 private:
     juce::int64 xToSample (float x) const;
     float sampleToX (juce::int64 samplePosition) const;
     void renderWaveformImage();
+    void zoomByFactor (float x, double factor);
 
     MixerTrack* track = nullptr;
     juce::int64 timelineLength = 0;
+    juce::int64 viewStart = 0;
+    juce::int64 viewLength = 1;
     bool dimmed = false;
 
     juce::Image waveformImage;

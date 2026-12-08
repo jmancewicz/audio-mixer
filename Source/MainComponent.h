@@ -60,6 +60,12 @@ private:
     void restoreLastDirectory();
     void seekAll (juce::int64 sample);
     void setRangeFromWaveform (juce::int64 start, juce::int64 end);
+    void setLoopFromPlayhead (juce::int64 sample);
+    void resetTimelineView();
+    void applyTimelineViewToRows();
+    void zoomTimeline (juce::int64 anchorSample, double factor);
+    void panTimeline (juce::int64 deltaSamples);
+    juce::int64 minimumVisibleSamples() const;
 
     juce::AudioDeviceManager deviceManager;
     juce::AudioFormatManager formatManager;
@@ -86,6 +92,9 @@ private:
     juce::int64 lastDisplayedPlayhead = -1;
     bool configDirty = false;
     int configSaveCountdown = 0;
+
+    juce::int64 viewStart = 0;
+    juce::int64 viewLength = 1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

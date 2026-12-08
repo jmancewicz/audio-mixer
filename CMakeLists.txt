@@ -22,6 +22,7 @@ target_sources(AudioMixer PRIVATE
     Source/Main.cpp
     Source/MainComponent.cpp
     Source/MixerEngine.cpp
+    Source/TimeStretcher.cpp
     Source/DirectoryLoader.cpp
     Source/MixerConfig.cpp
     Source/AppSettings.cpp
@@ -42,6 +43,7 @@ target_link_libraries(AudioMixer PRIVATE
     juce::juce_audio_utils
     juce::juce_core
     juce::juce_data_structures
+    juce::juce_dsp
     juce::juce_events
     juce::juce_graphics
     juce::juce_gui_basics

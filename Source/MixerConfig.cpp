@@ -28,6 +28,18 @@ MixerConfig MixerConfig::load (const juce::File& directory)
     if (root->hasProperty ("playbackSpeed"))
         config.playbackSpeed = juce::jlimit (0.1, 1.0, (double) root->getProperty ("playbackSpeed"));
 
+    if (root->hasProperty ("loopStart"))
+        config.loopStart = (juce::int64) (double) root->getProperty ("loopStart");
+
+    if (root->hasProperty ("loopEnd"))
+        config.loopEnd = (juce::int64) (double) root->getProperty ("loopEnd");
+
+    if (root->hasProperty ("viewStart"))
+        config.viewStart = juce::jmax<juce::int64> (0, (juce::int64) (double) root->getProperty ("viewStart"));
+
+    if (root->hasProperty ("viewLength"))
+        config.viewLength = juce::jmax<juce::int64> (0, (juce::int64) (double) root->getProperty ("viewLength"));
+
     if (auto* trackObjects = root->getProperty ("tracks").getDynamicObject())
     {
         for (const auto& entry : trackObjects->getProperties())
@@ -70,8 +82,12 @@ bool MixerConfig::save (const juce::File& directory) const
     }
 
     auto* root = new juce::DynamicObject();
-    root->setProperty ("version", 1);
+    root->setProperty ("version", 2);
     root->setProperty ("playbackSpeed", playbackSpeed);
+    root->setProperty ("loopStart", (double) loopStart);
+    root->setProperty ("loopEnd", (double) loopEnd);
+    root->setProperty ("viewStart", (double) viewStart);
+    root->setProperty ("viewLength", (double) viewLength);
     root->setProperty ("tracks", juce::var (trackObjects));
 
     return getFileFor (directory).replaceWithText (juce::JSON::toString (juce::var (root)));

@@ -319,6 +319,7 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
     if (tracks.empty())
     {
         mixer.clearTracks();
+        resetTimelineView();
         rebuildTrackUI();
         directoryLabel.setText (currentDirectory.getFullPathName(), juce::dontSendNotification);
         statusLabel.setText ("No audio files found", juce::dontSendNotification);
@@ -331,6 +332,20 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
     applyConfigToTracks (config);
     mixer.setSpeed (config.playbackSpeed);
     speedSlider.setValue (config.playbackSpeed, juce::dontSendNotification);
+
+    const auto total = mixer.getTotalLengthSamples();
+    resetTimelineView();
+
+    if (config.viewLength > 0 && total > 0)
+    {
+        viewLength = juce::jlimit<juce::int64> (minimumVisibleSamples(), total, config.viewLength);
+        viewStart = juce::jlimit<juce::int64> (0, total - viewLength, config.viewStart);
+    }
+
+    if (config.loopStart >= 0 && config.loopEnd > config.loopStart)
+        mixer.setRange (config.loopStart, config.loopEnd);
+    else
+        mixer.clearRange();
 
     rebuildTrackUI();
     rememberDirectory (currentDirectory);
@@ -369,10 +384,27 @@ void MainComponent::rebuildTrackUI()
             seekAll (sample);
         };
 
+        row->getWaveform().onLoopToPlayhead = [this] (juce::int64 sample)
+        {
+            setLoopFromPlayhead (sample);
+        };
+
         row->getWaveform().onRangeDragged = [this] (juce::int64 start, juce::int64 end)
         {
             setRangeFromWaveform (start, end);
         };
+
+        row->getWaveform().onZoom = [this] (juce::int64 anchor, double factor)
+        {
+            zoomTimeline (anchor, factor);
+        };
+
+        row->getWaveform().onPan = [this] (juce::int64 delta)
+        {
+            panTimeline (delta);
+        };
+
+        row->getWaveform().setViewRange (viewStart, viewLength);
 
         trackList.addAndMakeVisible (*row);
         rows.push_back (std::move (row));
@@ -410,6 +442,19 @@ void MainComponent::saveConfig()
 
     MixerConfig config;
     config.playbackSpeed = mixer.getSpeed();
+    config.viewStart = viewStart;
+    config.viewLength = viewLength;
+
+    if (mixer.hasRange())
+    {
+        config.loopStart = mixer.getRangeStart();
+        config.loopEnd = mixer.getRangeEnd();
+    }
+    else
+    {
+        config.loopStart = -1;
+        config.loopEnd = -1;
+    }
 
     const auto numTracks = mixer.getNumTracks();
 
@@ -482,6 +527,8 @@ void MainComponent::clearInOutPoints()
 
     for (auto& row : rows)
         row->getWaveform().setSelection (false, 0, 0);
+
+    scheduleConfigSave();
 }
 
 void MainComponent::toggleFullscreen()
@@ -605,12 +652,70 @@ void MainComponent::setRangeFromWaveform (juce::int64 start, juce::int64 end)
     mixer.setRange (start, end);
 
     const auto hasSelection = mixer.hasRange();
-    const auto rangeStart = mixer.getRangeStart();
-    const auto rangeEnd = mixer.getRangeEnd();
+    const auto rangeStartSample = mixer.getRangeStart();
+    const auto rangeEndSample = mixer.getRangeEnd();
 
     for (auto& row : rows)
-        row->getWaveform().setSelection (hasSelection, rangeStart, rangeEnd);
+        row->getWaveform().setSelection (hasSelection, rangeStartSample, rangeEndSample);
 
     lastDisplayedPlayhead = -1;
     refreshPlayheadDisplay();
+    scheduleConfigSave();
+}
+
+void MainComponent::setLoopFromPlayhead (juce::int64 sample)
+{
+    setRangeFromWaveform (mixer.getPositionSamples(), sample);
+}
+
+void MainComponent::resetTimelineView()
+{
+    viewStart = 0;
+    viewLength = juce::jmax<juce::int64> (1, mixer.getTotalLengthSamples());
+}
+
+void MainComponent::applyTimelineViewToRows()
+{
+    for (auto& row : rows)
+        row->getWaveform().setViewRange (viewStart, viewLength);
+}
+
+juce::int64 MainComponent::minimumVisibleSamples() const
+{
+    const auto rate = mixer.getProjectSampleRate() > 0.0 ? mixer.getProjectSampleRate() : 48000.0;
+    return juce::jmax<juce::int64> (64, (juce::int64) std::llround (rate * 0.05));
+}
+
+void MainComponent::zoomTimeline (juce::int64 anchorSample, double factor)
+{
+    const auto total = mixer.getTotalLengthSamples();
+
+    if (total <= 0 || factor <= 0.0)
+        return;
+
+    const auto oldLength = (double) juce::jmax<juce::int64> (1, viewLength);
+    const auto proportion = juce::jlimit (0.0, 1.0, (double) (anchorSample - viewStart) / oldLength);
+
+    auto newLength = oldLength / factor;
+    newLength = juce::jlimit ((double) minimumVisibleSamples(), (double) total, newLength);
+
+    auto newStart = (double) anchorSample - proportion * newLength;
+    newStart = juce::jlimit (0.0, (double) total - newLength, newStart);
+
+    viewStart = (juce::int64) std::llround (newStart);
+    viewLength = (juce::int64) std::llround (newLength);
+    applyTimelineViewToRows();
+    scheduleConfigSave();
+}
+
+void MainComponent::panTimeline (juce::int64 deltaSamples)
+{
+    const auto total = mixer.getTotalLengthSamples();
+
+    if (total <= 0 || viewLength >= total)
+        return;
+
+    viewStart = juce::jlimit<juce::int64> (0, total - viewLength, viewStart + deltaSamples);
+    applyTimelineViewToRows();
+    scheduleConfigSave();
 }
