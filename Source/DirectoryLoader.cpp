@@ -129,6 +129,32 @@ juce::Array<juce::File> DirectoryLoader::findAudioFiles (const juce::File& direc
     ByName comparator;
     files.sort (comparator);
 
+    // If the shortest filename's basename prefixes every other name, that file is
+    // the full-track bounce and should be skipped (e.g. "Song.aiff" vs "Song#1.aiff").
+    if (files.size() >= 2)
+    {
+        auto shortestIndex = 0;
+
+        for (int i = 1; i < files.size(); ++i)
+            if (files[i].getFileName().length() < files[shortestIndex].getFileName().length())
+                shortestIndex = i;
+
+        const auto basename = files[shortestIndex].getFileNameWithoutExtension();
+        auto allSharePrefix = basename.isNotEmpty();
+
+        for (int i = 0; i < files.size() && allSharePrefix; ++i)
+        {
+            if (i == shortestIndex)
+                continue;
+
+            if (! files[i].getFileName().startsWith (basename))
+                allSharePrefix = false;
+        }
+
+        if (allSharePrefix)
+            files.remove (shortestIndex);
+    }
+
     return files;
 }
 
