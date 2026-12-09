@@ -49,6 +49,7 @@ private:
     void finishLoading (std::unique_ptr<DirectoryLoader> loader);
     void rebuildTrackUI();
     void applyConfigToTracks (const MixerConfig& config);
+    void resetPlaybackSettingsToDefaults();
     void saveConfig();
     void scheduleConfigSave();
     void updateAudibility();

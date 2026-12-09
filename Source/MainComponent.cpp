@@ -349,7 +349,7 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
     if (tracks.empty())
     {
         mixer.clearTracks();
-        resetTimelineView();
+        resetPlaybackSettingsToDefaults();
         rebuildTrackUI();
         directoryLabel.setText (currentDirectory.getFullPathName(), juce::dontSendNotification);
         statusLabel.setText ("No audio files found", juce::dontSendNotification);
@@ -358,24 +358,37 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
 
     mixer.setTracks (std::move (tracks), sampleRate);
 
-    const auto config = MixerConfig::load (currentDirectory);
-    applyConfigToTracks (config);
-    mixer.setSpeed (config.playbackSpeed);
-    speedSlider.setValue (config.playbackSpeed, juce::dontSendNotification);
+    const auto hasConfigFile = MixerConfig::getFileFor (currentDirectory).existsAsFile();
+    auto wantFullscreen = false;
 
-    const auto total = mixer.getTotalLengthSamples();
-    resetTimelineView();
-
-    if (config.viewLength > 0 && total > 0)
+    if (hasConfigFile)
     {
-        viewLength = juce::jlimit<juce::int64> (minimumVisibleSamples(), total, config.viewLength);
-        viewStart = juce::jlimit<juce::int64> (0, total - viewLength, config.viewStart);
-    }
+        const auto config = MixerConfig::load (currentDirectory);
+        applyConfigToTracks (config);
+        mixer.setSpeed (config.playbackSpeed);
+        speedSlider.setValue (config.playbackSpeed, juce::dontSendNotification);
 
-    if (config.loopStart >= 0 && config.loopEnd > config.loopStart)
-        mixer.setRange (config.loopStart, config.loopEnd);
+        const auto total = mixer.getTotalLengthSamples();
+        resetTimelineView();
+
+        if (config.viewLength > 0 && total > 0)
+        {
+            viewLength = juce::jlimit<juce::int64> (minimumVisibleSamples(), total, config.viewLength);
+            viewStart = juce::jlimit<juce::int64> (0, total - viewLength, config.viewStart);
+        }
+
+        if (config.loopStart >= 0 && config.loopEnd > config.loopStart)
+            mixer.setRange (config.loopStart, config.loopEnd);
+        else
+            mixer.clearRange();
+
+        wantFullscreen = config.fullscreen;
+    }
     else
-        mixer.clearRange();
+    {
+        // No saved mix for this folder: start from a clean default state.
+        resetPlaybackSettingsToDefaults();
+    }
 
     rebuildTrackUI();
     rememberDirectory (currentDirectory);
@@ -383,14 +396,17 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
     directoryLabel.setText (currentDirectory.getFullPathName(), juce::dontSendNotification);
     statusLabel.setText (juce::String (mixer.getNumTracks()) + " tracks", juce::dontSendNotification);
     refreshTransportUI();
-    grabKeyboardFocus();
 
     // Window parenting may not be ready yet during first load from the constructor.
-    const auto wantFullscreen = config.fullscreen;
     juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<MainComponent> (this), wantFullscreen]
     {
-        if (safeThis != nullptr)
-            safeThis->setFullscreenEnabled (wantFullscreen);
+        if (safeThis == nullptr)
+            return;
+
+        safeThis->setFullscreenEnabled (wantFullscreen);
+
+        if (safeThis->isShowing())
+            safeThis->grabKeyboardFocus();
     });
 }
 
@@ -485,6 +501,31 @@ void MainComponent::applyConfigToTracks (const MixerConfig& config)
                 track->mute.store (it->second.mute);
                 track->solo.store (it->second.solo);
             }
+        }
+    }
+}
+
+void MainComponent::resetPlaybackSettingsToDefaults()
+{
+    endPlaybackFollow();
+
+    mixer.clearRange();
+    mixer.setSpeed (1.0);
+    mixer.setPositionSamples (0);
+
+    speedSlider.setValue (1.0, juce::dontSendNotification);
+    resetTimelineView();
+    lastDisplayedPlayhead = -1;
+
+    const auto numTracks = mixer.getNumTracks();
+
+    for (int i = 0; i < numTracks; ++i)
+    {
+        if (auto* track = mixer.getTrack (i))
+        {
+            track->volume.store (1.0f);
+            track->mute.store (false);
+            track->solo.store (false);
         }
     }
 }
@@ -653,7 +694,9 @@ void MainComponent::setFullscreenEnabled (bool shouldBeFullscreen)
 
         menuItemsChanged();
         scheduleConfigSave();
-        grabKeyboardFocus();
+
+        if (isShowing())
+            grabKeyboardFocus();
     }
 }
 
