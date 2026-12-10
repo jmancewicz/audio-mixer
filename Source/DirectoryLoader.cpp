@@ -131,6 +131,30 @@ DirectoryLoader::DirectoryLoader (const juce::File& directoryToLoad,
     setStatusMessage ("Reading audio files...");
 }
 
+bool DirectoryLoader::isOpenableDirectory (const juce::File& directory,
+                                           juce::AudioFormatManager& formatManager)
+{
+    if (! directory.isDirectory())
+        return false;
+
+    // Logic projects only load AIFF from Media/Audio Files (see findAudioFiles), so
+    // require at least one of those; plain folders accept any readable audio format.
+    const auto isLogic = isLogicxPackage (directory);
+    const auto audioDirectory = resolveAudioDirectory (directory);
+
+    if (! audioDirectory.isDirectory())
+        return false;
+
+    const juce::String wildcard = isLogic ? juce::String ("*.aif;*.aiff")
+                                          : formatManager.getWildcardForAllFormats();
+
+    for (const auto& entry : juce::RangedDirectoryIterator (audioDirectory, false, wildcard, juce::File::findFiles))
+        if (! entry.isHidden())
+            return true;
+
+    return false;
+}
+
 bool DirectoryLoader::isLogicxPackage (const juce::File& directory)
 {
     return directory.getFileName().endsWithIgnoreCase (".logicx");
