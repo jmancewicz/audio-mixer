@@ -77,6 +77,7 @@ Other controls:
 - **File**: Open Directory..., Open Recent, Export Mix...
 - **View**: Full Screen
 - **Audio**: System Default, plus every available output device. The choice is remembered; "System Default" follows whatever macOS is using.
+- **Help**: Audio Mixer Help opens a window with the key, mouse and control reference.
 
 ## Count-in and the play-start marker
 
@@ -124,4 +125,5 @@ There is also a `TimeStretcherSineTest` target for checking the time-stretching 
 | `Source/MixerConfig.*` | Per-folder `audio-mixer.json` |
 | `Source/AppSettings.*` | App-wide settings |
 | `Source/SystemDefaultOutputWatcher.h` | Detects macOS default output device changes |
+| `Source/HelpWindow.h` | In-app help window (keys, mouse, controls) |
 | `Source/CountInLed.h`, `Source/TransportIconButton.h` | Small custom widgets |
