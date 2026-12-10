@@ -73,6 +73,8 @@ private:
     void setPlayStartFromWaveform (juce::int64 sample);
     void applyPlayStartToRows();
     bool isPlayheadAtPlayStart() const;
+    void seekToInitialPlayhead();
+    void syncCountInSettingsToEngine();
     void nudgeLoopInPoint (juce::int64 deltaSamples);
     void nudgeLoopOutPoint (juce::int64 deltaSamples);
     juce::int64 loopNudgeStepSamples() const;

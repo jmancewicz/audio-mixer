@@ -191,6 +191,22 @@ void MixerEngine::startWithCountIn (int counts, int tempoBpm, juce::int64 songSt
     playing.store (true);
 }
 
+void MixerEngine::setCountInSettings (int counts, int tempoBpm)
+{
+    configuredCountIn.store (juce::jmax (0, counts));
+    configuredTempo.store (juce::jlimit (1, 720, tempoBpm));
+}
+
+void MixerEngine::setPlayStartSample (juce::int64 sample)
+{
+    playStartSample.store (clampToTimeline (sample));
+}
+
+void MixerEngine::restartFromPlayStartWithCountIn()
+{
+    startWithCountIn (configuredCountIn.load(), configuredTempo.load(), playStartSample.load());
+}
+
 void MixerEngine::stop()
 {
     playing.store (false);
@@ -537,15 +553,37 @@ void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutput
 
             if (sourceSamplesLeft <= 0.0)
             {
-                if (! looping.load())
+                if (looping.load())
                 {
-                    playing.store (false);
-                    position = to;
-                    break;
+                    position = from;
+                    continue;
                 }
 
-                position = from;
-                continue;
+                // No loop region: wrap from the play-start marker, with count-in.
+                playhead.store (to);
+                restartFromPlayStartWithCountIn();
+
+                const auto remaining = numSamples - written;
+
+                if (remaining > 0 && countInActive.load())
+                {
+                    float* offsetChannels[8] {};
+                    const auto channelsToWrite = juce::jmin (numOutputChannels, 8);
+
+                    for (int ch = 0; ch < channelsToWrite; ++ch)
+                        offsetChannels[ch] = outputChannelData[ch] != nullptr ? outputChannelData[ch] + written
+                                                                             : nullptr;
+
+                    renderCountIn (offsetChannels, channelsToWrite, remaining);
+                }
+                else if (remaining > 0)
+                {
+                    // Count-in disabled: keep filling from the play-start marker.
+                    position = playhead.load();
+                    continue;
+                }
+
+                return;
             }
 
             const auto chunk = juce::jmax (1, juce::jmin (numSamples - written, (int) std::ceil (sourceSamplesLeft)));
@@ -641,9 +679,10 @@ void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutput
         }
         else
         {
-            playing.store (false);
+            // No loop region: restart from play-start with count-in on the next blocks.
             playhead.store (to);
             stretcherNeedsReset.store (true);
+            restartFromPlayStartWithCountIn();
         }
     }
     else

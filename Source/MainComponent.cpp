@@ -114,6 +114,9 @@ MainComponent::MainComponent()
             safeThis->countInLed.flash();
     };
 
+    syncCountInSettingsToEngine();
+    mixer.setPlayStartSample (playStartSample);
+
     startTimerHz (uiTimerHz);
     restoreLastDirectory();
 }
@@ -435,6 +438,7 @@ void MainComponent::sliderValueChanged (juce::Slider* slider)
     }
     else if (slider == &countSlider || slider == &tempoSlider)
     {
+        syncCountInSettingsToEngine();
         scheduleConfigSave();
     }
 }
@@ -444,6 +448,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
     if (key == juce::KeyPress::spaceKey)
     {
         togglePlayback();
+        return true;
+    }
+
+    if (key == juce::KeyPress::returnKey)
+    {
+        goToPlaybackStart();
         return true;
     }
 
@@ -584,6 +594,8 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
 
         const auto total = mixer.getTotalLengthSamples();
         playStartSample = juce::jlimit<juce::int64> (0, juce::jmax<juce::int64> (0, total), config.playStart);
+        syncCountInSettingsToEngine();
+        mixer.setPlayStartSample (playStartSample);
         resetTimelineView();
 
         if (config.viewLength > 0 && total > 0)
@@ -605,12 +617,19 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
         resetPlaybackSettingsToDefaults();
     }
 
+    syncCountInSettingsToEngine();
+    mixer.setPlayStartSample (playStartSample);
+
+    // After loop/play-start are known: prefer the loop in-point when a range exists.
+    seekToInitialPlayhead();
+
     rebuildTrackUI();
     rememberDirectory (currentDirectory);
 
     directoryLabel.setText (currentDirectory.getFullPathName(), juce::dontSendNotification);
     statusLabel.setText (juce::String (mixer.getNumTracks()) + " tracks", juce::dontSendNotification);
     refreshTransportUI();
+    refreshPlayheadDisplay (false);
 
     // Window parenting may not be ready yet during first load from the constructor.
     juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<MainComponent> (this), wantFullscreen]
@@ -734,6 +753,8 @@ void MainComponent::resetPlaybackSettingsToDefaults()
     countSlider.setValue (0.0, juce::dontSendNotification);
     tempoSlider.setValue (120.0, juce::dontSendNotification);
     playStartSample = 0;
+    syncCountInSettingsToEngine();
+    mixer.setPlayStartSample (playStartSample);
     resetTimelineView();
     lastDisplayedPlayhead = -1;
 
@@ -1068,8 +1089,15 @@ void MainComponent::setPlayStartFromWaveform (juce::int64 sample)
 {
     const auto total = mixer.getTotalLengthSamples();
     playStartSample = juce::jlimit<juce::int64> (0, juce::jmax<juce::int64> (0, total), sample);
+    mixer.setPlayStartSample (playStartSample);
     applyPlayStartToRows();
     scheduleConfigSave();
+}
+
+void MainComponent::syncCountInSettingsToEngine()
+{
+    mixer.setCountInSettings (juce::jmax (0, (int) std::lround (countSlider.getValue())),
+                              juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue())));
 }
 
 void MainComponent::applyPlayStartToRows()
@@ -1083,6 +1111,16 @@ bool MainComponent::isPlayheadAtPlayStart() const
     const auto rate = mixer.getProjectSampleRate() > 0.0 ? mixer.getProjectSampleRate() : 48000.0;
     const auto tolerance = juce::jmax<juce::int64> (1, (juce::int64) std::llround (rate * 0.005));
     return std::abs (mixer.getPositionSamples() - playStartSample) <= tolerance;
+}
+
+void MainComponent::seekToInitialPlayhead()
+{
+    if (mixer.hasRange())
+        mixer.setPositionSamples (mixer.getRangeStart());
+    else
+        mixer.setPositionSamples (playStartSample);
+
+    lastDisplayedPlayhead = -1;
 }
 
 juce::int64 MainComponent::loopNudgeStepSamples() const

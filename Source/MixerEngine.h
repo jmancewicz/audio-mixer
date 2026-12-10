@@ -82,6 +82,10 @@ public:
     */
     void startWithCountIn (int counts, int tempoBpm, juce::int64 songStartSample);
 
+    /** Settings used when playback wraps at the end with no loop region. */
+    void setCountInSettings (int counts, int tempoBpm);
+    void setPlayStartSample (juce::int64 sample);
+
     /** Playhead in samples on the shared timeline. */
     juce::int64 getPositionSamples() const noexcept { return (juce::int64) playhead.load(); }
     void setPositionSamples (juce::int64 newPosition);
@@ -154,6 +158,7 @@ private:
                                      int numSamples);
     void renderPlayback (float* const* outputChannelData, int numOutputChannels, int numSamples);
     void emitCountInBeat (int beatIndex);
+    void restartFromPlayStartWithCountIn();
 
     /** Guards the track list. The audio thread only ever tries the lock. */
     mutable juce::SpinLock trackLock;
@@ -184,6 +189,10 @@ private:
     std::atomic<juce::int64> countInSongStart { 0 };
     std::atomic<int> countInBeepSamplesRemaining { 0 };
     std::atomic<double> countInBeepPhase { 0.0 };
+
+    std::atomic<int> configuredCountIn { 0 };
+    std::atomic<int> configuredTempo { 120 };
+    std::atomic<juce::int64> playStartSample { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MixerEngine)
 };
