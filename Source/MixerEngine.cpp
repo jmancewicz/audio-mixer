@@ -180,7 +180,8 @@ void MixerEngine::startWithCountIn (int counts, int tempoBpm, juce::int64 songSt
     countInActive.store (true);
     countInBeats.store (clampedCounts);
     countInNextBeat.store (0);
-    countInSamplesPerBeat.store (rate * 60.0 / (double) clampedTempo);
+    // The count-in follows the playback speed: at 0.5x each beat lasts twice as long.
+    countInSamplesPerBeat.store (rate * 60.0 / (double) clampedTempo / speed.load());
     countInPosition.store (0.0);
     countInSongStart.store (clampToTimeline (songStartSample));
     countInBeepSamplesRemaining.store (0);
