@@ -6,6 +6,7 @@
 #include "HelpWindow.h"
 #include "MixerConfig.h"
 #include "MixerEngine.h"
+#include "RootFoldersDialog.h"
 #include "SystemDefaultOutputWatcher.h"
 #include "TrackRowComponent.h"
 #include "TransportIconButton.h"
@@ -37,9 +38,12 @@ private:
     {
         openDirectoryCmd = 1,
         exportMixCmd,
+        rootFoldersCmd,
+        clearRecentDirectoriesCmd,
         recentDirectoryBase = 100,
         recentDirectoryEnd = 199,
-        clearRecentDirectoriesCmd,
+        rootEntryBase = 1000,
+        rootEntryEnd = 1999,
         toggleFullscreenCmd = 200,
         outputDeviceSystemDefaultCmd = 300,
         outputDeviceBase = 301,
@@ -69,6 +73,9 @@ private:
     void setFullscreenEnabled (bool shouldBeFullscreen);
     void exportMixFile();
     void showHelp();
+    void showRootFoldersDialog();
+    juce::PopupMenu buildBrowseRootsMenu();
+    juce::File defaultChooserLocation() const;
     void rememberDirectory (const juce::File& directory);
     void restoreLastDirectory();
     void seekAll (juce::int64 sample);
@@ -133,6 +140,7 @@ private:
     std::unique_ptr<SystemDefaultOutputWatcher> defaultOutputWatcher;
 
     juce::StringArray outputDeviceMenuNames;
+    juce::Array<juce::File> browseRootsMenuEntries;
     bool reconcilingAudioDevice = false;
     bool audioReconcilePending = false;
 

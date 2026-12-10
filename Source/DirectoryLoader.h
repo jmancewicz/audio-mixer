@@ -28,6 +28,11 @@ public:
     static juce::Array<juce::File> findAudioFiles (const juce::File& directory,
                                                    juce::AudioFormatManager& formatManager);
 
+    /** Cheap check: true if the folder can be opened, i.e. it holds at least one audio file.
+        For Logic projects that means an AIFF inside Media/Audio Files. */
+    static bool isOpenableDirectory (const juce::File& directory,
+                                     juce::AudioFormatManager& formatManager);
+
     /** True when the path is a Logic Pro project package. */
     static bool isLogicxPackage (const juce::File& directory);
 

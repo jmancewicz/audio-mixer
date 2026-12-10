@@ -36,4 +36,30 @@ namespace AppSettings
         if (properties != nullptr)
             properties->saveIfNeeded();
     }
+
+    static const char* rootDirectoriesKey = "rootDirectories";
+
+    juce::StringArray getRootDirectories()
+    {
+        juce::StringArray result;
+        const auto parsed = juce::JSON::parse (getProperties().getValue (rootDirectoriesKey));
+
+        if (auto* array = parsed.getArray())
+            for (const auto& item : *array)
+                if (item.toString().isNotEmpty())
+                    result.addIfNotAlreadyThere (item.toString());
+
+        return result;
+    }
+
+    void setRootDirectories (const juce::StringArray& paths)
+    {
+        juce::Array<juce::var> items;
+
+        for (const auto& path : paths)
+            items.add (path);
+
+        getProperties().setValue (rootDirectoriesKey, juce::JSON::toString (juce::var (items), true));
+        saveIfNeeded();
+    }
 }
