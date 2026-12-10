@@ -10,6 +10,7 @@ Built with C++17 and [JUCE](https://juce.com).
 
 - **One row per track**: waveform, mute (`M`), solo (`S`) and volume box for each audio file, all sharing a single playhead so tracks stay in sync.
 - **Folders and Logic projects**: open any folder of audio, or a `.logicx` package (its `Media/Audio Files` AIFFs are used).
+- **Root folders and Browse Roots**: save the folders that hold your audio projects, then open any project from the File menu in two clicks.
 - **Slow-down practice**: playback speed from 0.10x to 1.00x with pitch preserved.
 - **Loop region**: drag on a waveform to set in/out points; playback loops between them.
 - **Play-start marker**: a green marker that "go to start" jumps to, and that the count-in leads into.
@@ -74,10 +75,23 @@ Other controls:
 
 ## Menus
 
-- **File**: Open Directory..., Open Recent, Export Mix...
+- **File**: Open Directory..., Open Recent, Browse Roots, Root Folders..., Export Mix...
 - **View**: Full Screen
 - **Audio**: System Default, plus every available output device. The choice is remembered; "System Default" follows whatever macOS is using.
 - **Help**: Audio Mixer Help opens a window with the key, mouse and control reference.
+
+## Root folders and Browse Roots
+
+If your projects live under a few parent folders (for example `~/Music/Logic` or a drive of session folders), tell the app about them once and open projects from the menu instead of through the file browser.
+
+- **File > Root Folders...** opens a dialog for managing the list of root folders. **Add...** opens a folder browser (directories only, and you can pick several at once). Select a root and use **Remove** (or the Delete key), **Move Up** or **Move Down** to change the list and its order. Duplicates are ignored, and a root that no longer exists is shown in red as "(not found)". Changes are saved immediately.
+- **File > Browse Roots** has one submenu per saved root, in the order set in the dialog. Each submenu lists that root's immediate subfolders that can actually be opened, sorted by name. Choose one to load it. The folder that is currently open is checked. The list is rebuilt each time the File menu opens, so new folders show up without restarting.
+- **Which folders are listed**:
+  - A regular folder is listed if it holds at least one audio file the app can read.
+  - A Logic Pro project (`.logicx`) is listed only if its `Media/Audio Files` folder contains at least one AIFF (`.aif` or `.aiff`), which is the only format the app loads from Logic projects. Projects with no AIFFs there are left out.
+  - Logic projects appear without the `.logicx` suffix, so `Freight Train Shuffle Stems.logicx` reads as `Freight Train Shuffle Stems`. Choosing it still opens the full project.
+  - Hidden folders are skipped, and each root shows at most 300 entries.
+- **File > Open Directory...** starts in your first saved root when no folder is open yet.
 
 ## Count-in and the play-start marker
 
@@ -88,7 +102,7 @@ On startup the playhead is placed at the loop in-point if a loop was saved, othe
 ## Saved settings
 
 - `audio-mixer.json` is written inside the audio folder. It holds per-track volume, mute and solo, playback speed, loop points, play-start marker, timeline view, full-screen state, count-in beats and tempo. Folders without this file start from default settings.
-- App-wide settings (recent folders, preferred output device) live in `~/Library/Application Support/Audio Mixer`.
+- App-wide settings (recent folders, root folders, preferred output device) live in `~/Library/Application Support/Audio Mixer`.
 
 ## Building
 
@@ -125,5 +139,6 @@ There is also a `TimeStretcherSineTest` target for checking the time-stretching 
 | `Source/MixerConfig.*` | Per-folder `audio-mixer.json` |
 | `Source/AppSettings.*` | App-wide settings |
 | `Source/SystemDefaultOutputWatcher.h` | Detects macOS default output device changes |
+| `Source/RootFoldersDialog.h` | Dialog for adding, removing and reordering root folders |
 | `Source/HelpWindow.h` | In-app help window (keys, mouse, controls) |
 | `Source/CountInLed.h`, `Source/TransportIconButton.h` | Small custom widgets |

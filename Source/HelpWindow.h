@@ -38,11 +38,25 @@ public:
                       { "Speed", "Playback speed, 0.10 to 1.00, pitch preserved." } });
 
         addSection ("Menus",
-                    { { "File", "Open Directory..., Open Recent, Export Mix... (renders the loop region, "
-                                "or the whole song if no loop is set, to a WAV file)." },
+                    { { "File", "Open Directory..., Open Recent, Browse Roots, Root Folders..., Export Mix... "
+                                "(renders the loop region, or the whole song if no loop is set, to a WAV file)." },
                       { "View", "Full Screen." },
                       { "Audio", "Choose the output device. System Default follows whatever macOS is using." },
                       { "Help", "Shows this window." } });
+
+        addSection ("Root folders and Browse Roots",
+                    { { "File > Root Folders...", "Add the parent folders that hold your audio projects. Add... opens a "
+                                                  "folder browser (directories only, several at once). Remove (or the "
+                                                  "Delete key), Move Up and Move Down edit the list. Roots that no "
+                                                  "longer exist show in red. Changes are saved immediately." },
+                      { "File > Browse Roots", "One submenu per saved root, listing its subfolders that can be opened. "
+                                               "Choose one to load it. The list is rebuilt each time the menu opens." },
+                      { "Regular folders", "Listed if they hold at least one readable audio file." },
+                      { "Logic Pro projects", "Listed without the .logicx suffix, and only if Media/Audio Files "
+                                              "contains at least one AIFF (.aif or .aiff). Projects without one are "
+                                              "left out. Choosing one opens the full project." },
+                      { "File > Open Directory...", "Starts in your first saved root when no folder is open." } },
+                    "Hidden folders are skipped, and each root lists at most 300 entries.");
 
         addSection ("Count-in and the play-start marker",
                     {},
@@ -56,8 +70,8 @@ public:
         addSection ("Saved settings",
                     {},
                     "Volume, mute, solo, speed, loop, play-start marker, zoom, count-in and tempo are saved in "
-                    "audio-mixer.json inside the audio folder. Recent folders and the preferred output device "
-                    "are saved app-wide.");
+                    "audio-mixer.json inside the audio folder. Recent folders, root folders and the preferred output "
+                    "device are saved app-wide.");
     }
 
     /** Lays out for the given width and returns the height needed. */
