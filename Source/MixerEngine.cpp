@@ -317,7 +317,9 @@ void MixerEngine::audioDeviceAboutToStart (juce::AudioIODevice* device)
 
 void MixerEngine::audioDeviceStopped()
 {
-    playing.store (false);
+    // Keep the transport playing flag so sleep/wake or device switches can
+    // resume without forcing the user to press play again.
+    stretcherNeedsReset.store (true);
 }
 
 void MixerEngine::audioDeviceIOCallbackWithContext (const float* const*,

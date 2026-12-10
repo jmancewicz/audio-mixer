@@ -23,6 +23,7 @@ public:
 
     /** Audio files for a directory, sorted by name. Not recursive.
         Logic Pro packages (*.logicx) use Media/Audio Files and AIFF only.
+        Same basename with different extensions keeps one file (AIFF > OGG > WAV).
     */
     static juce::Array<juce::File> findAudioFiles (const juce::File& directory,
                                                    juce::AudioFormatManager& formatManager);

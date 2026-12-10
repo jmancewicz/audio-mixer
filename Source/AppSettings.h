@@ -2,7 +2,7 @@
 
 #include <juce_data_structures/juce_data_structures.h>
 
-/** Application-wide preferences: last directory, recent directories, window state. */
+/** Application-wide preferences: last directory, recent directories, output device. */
 namespace AppSettings
 {
     /** Called once at startup, before any other function here. */

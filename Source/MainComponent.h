@@ -4,6 +4,7 @@
 #include "DirectoryLoader.h"
 #include "MixerConfig.h"
 #include "MixerEngine.h"
+#include "SystemDefaultOutputWatcher.h"
 #include "TrackRowComponent.h"
 #include "TransportIconButton.h"
 
@@ -15,7 +16,8 @@ class MainComponent final : public juce::Component,
                             public juce::MenuBarModel,
                             private juce::Timer,
                             private juce::KeyListener,
-                            private juce::Slider::Listener
+                            private juce::Slider::Listener,
+                            private juce::ChangeListener
 {
 public:
     MainComponent();
@@ -36,13 +38,17 @@ private:
         recentDirectoryBase = 100,
         recentDirectoryEnd = 199,
         clearRecentDirectoriesCmd,
-        toggleFullscreenCmd = 200
+        toggleFullscreenCmd = 200,
+        outputDeviceSystemDefaultCmd = 300,
+        outputDeviceBase = 301,
+        outputDeviceEnd = 399
     };
 
     void timerCallback() override;
     void sliderValueChanged (juce::Slider*) override;
     using Component::keyPressed;
     bool keyPressed (const juce::KeyPress& key, juce::Component* originatingComponent) override;
+    void changeListenerCallback (juce::ChangeBroadcaster* source) override;
 
     void openDirectoryChooser();
     void loadDirectory (const juce::File& directory);
@@ -81,6 +87,13 @@ private:
     void goToPlaybackStart();
     juce::int64 minimumVisibleSamples() const;
 
+    juce::StringArray getOutputDeviceNames() const;
+    juce::String getPreferredOutputDeviceName() const;
+    void setPreferredOutputDeviceName (const juce::String& deviceName);
+    void selectOutputDeviceFromMenu (int menuItemID);
+    void scheduleAudioOutputReconcile();
+    void reconcileAudioOutputDevice();
+
     juce::AudioDeviceManager deviceManager;
     juce::AudioFormatManager formatManager;
     MixerEngine mixer;
@@ -103,6 +116,11 @@ private:
 
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<DirectoryLoader> activeLoader;
+    std::unique_ptr<SystemDefaultOutputWatcher> defaultOutputWatcher;
+
+    juce::StringArray outputDeviceMenuNames;
+    bool reconcilingAudioDevice = false;
+    bool audioReconcilePending = false;
 
     juce::int64 lastDisplayedPlayhead = -1;
     bool configDirty = false;

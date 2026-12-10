@@ -70,6 +70,53 @@ namespace
 
         buffer = std::move (resampled);
     }
+
+    /** Lower is better: AIFF, then OGG, then WAV, then anything else. */
+    int extensionPreference (const juce::File& file)
+    {
+        if (file.hasFileExtension ("aif;aiff"))
+            return 0;
+
+        if (file.hasFileExtension ("ogg"))
+            return 1;
+
+        if (file.hasFileExtension ("wav"))
+            return 2;
+
+        return 3;
+    }
+
+    /** Keep one file per basename, preferring AIFF over OGG over WAV. */
+    void deduplicateByBasename (juce::Array<juce::File>& files)
+    {
+        juce::Array<juce::File> unique;
+
+        for (const auto& file : files)
+        {
+            const auto basename = file.getFileNameWithoutExtension();
+            auto existingIndex = -1;
+
+            for (int i = 0; i < unique.size(); ++i)
+            {
+                if (unique[i].getFileNameWithoutExtension().equalsIgnoreCase (basename))
+                {
+                    existingIndex = i;
+                    break;
+                }
+            }
+
+            if (existingIndex < 0)
+            {
+                unique.add (file);
+                continue;
+            }
+
+            if (extensionPreference (file) < extensionPreference (unique.getReference (existingIndex)))
+                unique.set (existingIndex, file);
+        }
+
+        files = std::move (unique);
+    }
 }
 
 //==============================================================================
@@ -117,6 +164,8 @@ juce::Array<juce::File> DirectoryLoader::findAudioFiles (const juce::File& direc
     {
         files = audioDirectory.findChildFiles (juce::File::findFiles, false, formatManager.getWildcardForAllFormats());
     }
+
+    deduplicateByBasename (files);
 
     struct ByName
     {

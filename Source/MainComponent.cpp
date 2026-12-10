@@ -6,6 +6,8 @@ namespace
 {
     const char* lastDirectoryKey = "lastDirectory";
     const char* recentDirectoriesKey = "recentDirectories";
+    /** Empty value means follow the OS default output device. */
+    const char* outputDeviceNameKey = "outputDeviceName";
     constexpr int transportBarHeight = 56;
     constexpr int trackRowHeight = 110;
     constexpr int uiTimerHz = 30;
@@ -64,9 +66,15 @@ MainComponent::MainComponent()
 
     setSize (1100, 700);
 
-    juce::String error;
+    deviceManager.addChangeListener (this);
     deviceManager.initialiseWithDefaultDevices (0, 2);
     deviceManager.addAudioCallback (&mixer);
+    reconcileAudioOutputDevice();
+
+    defaultOutputWatcher = std::make_unique<SystemDefaultOutputWatcher> ([this]
+    {
+        scheduleAudioOutputReconcile();
+    });
 
     mixer.onSampleRateMismatch = [this]
     {
@@ -84,6 +92,8 @@ MainComponent::~MainComponent()
     saveConfig();
     AppSettings::saveIfNeeded();
 
+    defaultOutputWatcher.reset();
+    deviceManager.removeChangeListener (this);
     deviceManager.removeAudioCallback (&mixer);
     speedSlider.removeListener (this);
     removeKeyListener (this);
@@ -134,7 +144,7 @@ void MainComponent::resized()
 //==============================================================================
 juce::StringArray MainComponent::getMenuBarNames()
 {
-    return { "File", "View" };
+    return { "File", "View", "Audio" };
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juce::String&)
@@ -170,6 +180,23 @@ juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juc
     {
         menu.addItem (toggleFullscreenCmd, "Full Screen", true, fullscreen);
     }
+    else if (topLevelMenuIndex == 2)
+    {
+        const auto preferred = getPreferredOutputDeviceName();
+        menu.addItem (outputDeviceSystemDefaultCmd, "System Default", true, preferred.isEmpty());
+        menu.addSeparator();
+
+        outputDeviceMenuNames = getOutputDeviceNames();
+
+        for (int i = 0; i < outputDeviceMenuNames.size() && outputDeviceBase + i <= outputDeviceEnd; ++i)
+        {
+            const auto& name = outputDeviceMenuNames.getReference (i);
+            menu.addItem (outputDeviceBase + i,
+                          name,
+                          true,
+                          preferred.isNotEmpty() && preferred == name);
+        }
+    }
 
     return menu;
 }
@@ -195,6 +222,11 @@ void MainComponent::menuItemSelected (int menuItemID, int)
     {
         toggleFullscreen();
     }
+    else if (menuItemID == outputDeviceSystemDefaultCmd
+             || (menuItemID >= outputDeviceBase && menuItemID <= outputDeviceEnd))
+    {
+        selectOutputDeviceFromMenu (menuItemID);
+    }
     else if (menuItemID >= recentDirectoryBase && menuItemID <= recentDirectoryEnd)
     {
         const auto index = menuItemID - recentDirectoryBase;
@@ -211,11 +243,142 @@ void MainComponent::timerCallback()
     refreshPlayheadDisplay();
     refreshTransportUI();
 
+    if (audioReconcilePending)
+    {
+        audioReconcilePending = false;
+        reconcileAudioOutputDevice();
+    }
+
     if (configDirty && --configSaveCountdown <= 0)
     {
         configDirty = false;
         saveConfig();
     }
+}
+
+void MainComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
+{
+    if (source == &deviceManager)
+        scheduleAudioOutputReconcile();
+}
+
+juce::StringArray MainComponent::getOutputDeviceNames() const
+{
+    if (auto* type = deviceManager.getCurrentDeviceTypeObject())
+    {
+        type->scanForDevices();
+        return type->getDeviceNames (false);
+    }
+
+    return {};
+}
+
+juce::String MainComponent::getPreferredOutputDeviceName() const
+{
+    return AppSettings::getProperties().getValue (outputDeviceNameKey);
+}
+
+void MainComponent::setPreferredOutputDeviceName (const juce::String& deviceName)
+{
+    AppSettings::getProperties().setValue (outputDeviceNameKey, deviceName);
+    AppSettings::saveIfNeeded();
+    menuItemsChanged();
+}
+
+void MainComponent::selectOutputDeviceFromMenu (int menuItemID)
+{
+    if (menuItemID == outputDeviceSystemDefaultCmd)
+    {
+        setPreferredOutputDeviceName ({});
+        reconcileAudioOutputDevice();
+        return;
+    }
+
+    const auto index = menuItemID - outputDeviceBase;
+
+    if (! juce::isPositiveAndBelow (index, outputDeviceMenuNames.size()))
+        outputDeviceMenuNames = getOutputDeviceNames();
+
+    if (juce::isPositiveAndBelow (index, outputDeviceMenuNames.size()))
+    {
+        setPreferredOutputDeviceName (outputDeviceMenuNames[index]);
+        reconcileAudioOutputDevice();
+    }
+}
+
+void MainComponent::scheduleAudioOutputReconcile()
+{
+    audioReconcilePending = true;
+}
+
+void MainComponent::reconcileAudioOutputDevice()
+{
+    if (reconcilingAudioDevice)
+        return;
+
+    const juce::ScopedValueSetter<bool> scope (reconcilingAudioDevice, true);
+
+    auto* type = deviceManager.getCurrentDeviceTypeObject();
+
+    if (type == nullptr)
+        return;
+
+    type->scanForDevices();
+    const auto names = type->getDeviceNames (false);
+
+    if (names.isEmpty())
+        return;
+
+    const auto preferred = getPreferredOutputDeviceName();
+    juce::String target;
+
+    if (preferred.isNotEmpty() && names.contains (preferred))
+    {
+        target = preferred;
+    }
+    else
+    {
+        const auto defaultIndex = juce::jlimit (0, names.size() - 1, type->getDefaultDeviceIndex (false));
+        target = names[defaultIndex];
+
+        // Saved device missing/unavailable: adopt the system default and persist it.
+        if (preferred.isNotEmpty() && preferred != target)
+            setPreferredOutputDeviceName (target);
+    }
+
+    auto* current = deviceManager.getCurrentAudioDevice();
+    const auto currentName = current != nullptr ? current->getName() : juce::String();
+    const auto deviceHealthy = current != nullptr && current->isOpen() && current->isPlaying();
+
+    if (currentName == target && deviceHealthy)
+        return;
+
+    if (currentName == target && ! deviceHealthy)
+    {
+        deviceManager.closeAudioDevice();
+        deviceManager.restartLastAudioDevice();
+
+        current = deviceManager.getCurrentAudioDevice();
+
+        if (current != nullptr && current->isOpen() && current->isPlaying())
+        {
+            menuItemsChanged();
+            return;
+        }
+    }
+
+    auto setup = deviceManager.getAudioDeviceSetup();
+    setup.outputDeviceName = target;
+    setup.inputDeviceName.clear();
+    setup.useDefaultOutputChannels = true;
+    setup.useDefaultInputChannels = true;
+
+    const auto error = deviceManager.setAudioDeviceSetup (setup, true);
+
+    if (error.isNotEmpty())
+        statusLabel.setText ("Audio device: " + error, juce::dontSendNotification);
+
+    menuItemsChanged();
 }
 
 void MainComponent::sliderValueChanged (juce::Slider* slider)
