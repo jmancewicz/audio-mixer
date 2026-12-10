@@ -30,7 +30,10 @@ struct MixerConfig
 
     bool fullscreen = false;
 
-    /** Count-in beats before playback; 0 disables count-in. */
+    /** Whether the count-in is switched on (the panel's checkbox). */
+    bool countInEnabled = false;
+
+    /** Count-in beats before playback. */
     int countIn = 0;
 
     /** Count-in tempo in beats per minute. */

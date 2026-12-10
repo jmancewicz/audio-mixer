@@ -46,6 +46,11 @@ MixerConfig MixerConfig::load (const juce::File& directory)
     if (root->hasProperty ("countIn"))
         config.countIn = juce::jmax (0, (int) (double) root->getProperty ("countIn"));
 
+    // Configs saved before the checkbox existed: a non-zero count meant "on".
+    config.countInEnabled = root->hasProperty ("countInEnabled")
+                                ? (bool) root->getProperty ("countInEnabled")
+                                : config.countIn > 0;
+
     if (root->hasProperty ("tempo"))
         config.tempo = juce::jlimit (1, 720, (int) (double) root->getProperty ("tempo"));
 
@@ -101,6 +106,7 @@ bool MixerConfig::save (const juce::File& directory) const
     root->setProperty ("viewStart", (double) viewStart);
     root->setProperty ("viewLength", (double) viewLength);
     root->setProperty ("fullscreen", fullscreen);
+    root->setProperty ("countInEnabled", countInEnabled);
     root->setProperty ("countIn", countIn);
     root->setProperty ("tempo", tempo);
     root->setProperty ("playStart", (double) playStart);

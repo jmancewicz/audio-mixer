@@ -1,7 +1,7 @@
 #pragma once
 
 #include "AppSettings.h"
-#include "CountInLed.h"
+#include "CountInPanel.h"
 #include "DirectoryLoader.h"
 #include "HelpWindow.h"
 #include "MixerConfig.h"
@@ -85,6 +85,7 @@ private:
     bool isPlayheadAtPlayStart() const;
     void seekToInitialPlayhead();
     void syncCountInSettingsToEngine();
+    int effectiveCountInBeats() const;
     void nudgeLoopInPoint (juce::int64 deltaSamples);
     void nudgeLoopOutPoint (juce::int64 deltaSamples);
     juce::int64 loopNudgeStepSamples() const;
@@ -116,11 +117,7 @@ private:
     juce::Label directoryLabel;
     TransportIconButton goToStartButton { TransportIconButton::Icon::goToStart };
     TransportIconButton playButton { TransportIconButton::Icon::play };
-    CountInLed countInLed;
-    juce::Label countLabel { {}, "Count" };
-    juce::Slider countSlider;
-    juce::Label tempoLabel { {}, "Tempo" };
-    juce::Slider tempoSlider;
+    CountInPanel countInPanel;
     juce::Label speedLabel { {}, "Speed" };
     juce::Slider speedSlider;
     juce::Label statusLabel;

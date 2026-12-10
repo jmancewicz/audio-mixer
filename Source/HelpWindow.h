@@ -10,7 +10,7 @@ public:
     {
         addSection ("Keyboard",
                     { { "Space", "Play / pause." },
-                      { "Return", "Go to the play-start marker. If audio is already playing and Count is above 0, "
+                      { "Return", "Go to the play-start marker. If audio is already playing and the count-in is on, "
                                   "the count-in plays first, then the audio starts." },
                       { "C", "Clear the loop in/out points." },
                       { "F", "Toggle full screen." },
@@ -33,7 +33,9 @@ public:
                       { "Play / Pause button", "Same as Space." },
                       { "M / S buttons", "Mute / solo a track." },
                       { "Volume box", "Track volume. Type a value or drag." },
-                      { "Count", "Count-in beats, 0 to 32. 0 turns the count-in off." },
+                      { "Count-in checkbox", "Turns the count-in (sound and LED) on or off. While it is off the LED, "
+                                             "Count and Tempo are greyed out. Saved with the folder." },
+                      { "Count", "Count-in beats, 0 to 32." },
                       { "Tempo", "Count-in tempo in beats per minute, 1 to 720." },
                       { "Speed", "Playback speed, 0.10 to 1.00, pitch preserved." } });
 

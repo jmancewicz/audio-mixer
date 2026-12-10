@@ -14,7 +14,7 @@ Built with C++17 and [JUCE](https://juce.com).
 - **Slow-down practice**: playback speed from 0.10x to 1.00x with pitch preserved.
 - **Loop region**: drag on a waveform to set in/out points; playback loops between them.
 - **Play-start marker**: a green marker that "go to start" jumps to, and that the count-in leads into.
-- **Count-in**: a configurable number of beats (0 to 32) at a tempo of 1 to 720 BPM, with a flashing LED and a beep. The song starts on beat count + 1.
+- **Count-in**: a box you can switch on or off, with a configurable number of beats (0 to 32) at a tempo of 1 to 720 BPM, with a flashing LED and a beep. The song starts on beat count + 1.
 - **Zoom and pan** the shared timeline.
 - **Export Mix**: renders the current mix (respecting mute, solo and volume, over the loop region if one is set) to a WAV file.
 - **Output device selection** from the Audio menu, with automatic reconnect after sleep/wake and when the system default output changes.
@@ -25,7 +25,7 @@ Built with C++17 and [JUCE](https://juce.com).
 1. Choose **File > Open Directory...** (or **Open Recent**) and select a folder of audio or a `.logicx` project.
 2. Press `Space` to play. Click a waveform to move the playhead.
 3. Drag across a waveform to loop a section; shift-click to set where the song "starts".
-4. Set **Count** above 0 to get a count-in whenever playback begins from the start marker.
+4. Tick **Count-in** to get a count-in whenever playback begins from the start marker.
 
 ### How files are picked
 
@@ -39,7 +39,7 @@ Built with C++17 and [JUCE](https://juce.com).
 | Key | Action |
 | --- | --- |
 | `Space` | Play / pause |
-| `Return` | Go to the play-start marker. If audio is already playing and Count is above 0, the count-in plays first, then the audio starts. |
+| `Return` | Go to the play-start marker. If audio is already playing and the count-in is on, the count-in plays first, then the audio starts. |
 | `C` | Clear the loop in/out points |
 | `F` | Toggle full screen |
 | `Option` + `Left` / `Right` | Nudge the loop **in** point earlier / later |
@@ -69,7 +69,8 @@ Other controls:
 | Play / Pause button | Same as `Space` |
 | `M` / `S` buttons | Mute / solo a track |
 | Volume box | Track volume (type a value or drag) |
-| Count `-` / `+` or typed value | Count-in beats, 0 to 32 (0 turns count-in off) |
+| Count-in checkbox | Turns the count-in (sound and LED) on or off; the LED, Count and Tempo are greyed out while it is off. Saved with the folder. |
+| Count `-` / `+` or typed value | Count-in beats, 0 to 32 |
 | Tempo `-` / `+` or typed value | Count-in tempo in BPM, 1 to 720 |
 | Speed slider or typed value | Playback speed, 0.10 to 1.00 |
 
@@ -141,4 +142,4 @@ There is also a `TimeStretcherSineTest` target for checking the time-stretching 
 | `Source/SystemDefaultOutputWatcher.h` | Detects macOS default output device changes |
 | `Source/RootFoldersDialog.h` | Dialog for adding, removing and reordering root folders |
 | `Source/HelpWindow.h` | In-app help window (keys, mouse, controls) |
-| `Source/CountInLed.h`, `Source/TransportIconButton.h` | Small custom widgets |
+| `Source/CountInPanel.h`, `Source/CountInLed.h`, `Source/TransportIconButton.h` | Small custom widgets |

@@ -33,31 +33,14 @@ MainComponent::MainComponent()
     playButton.onClick = [this] { togglePlayback(); };
     addAndMakeVisible (playButton);
 
-    addAndMakeVisible (countInLed);
-
-    countLabel.setJustificationType (juce::Justification::centredRight);
-    countLabel.setColour (juce::Label::textColourId, juce::Colours::white);
-    addAndMakeVisible (countLabel);
-
-    countSlider.setRange (0.0, 32.0, 1.0);
-    countSlider.setValue (0.0, juce::dontSendNotification);
-    countSlider.setSliderStyle (juce::Slider::IncDecButtons);
-    countSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 36, 20);
-    countSlider.setTooltip ("Count-in beats (0 = off)");
-    countSlider.addListener (this);
-    addAndMakeVisible (countSlider);
-
-    tempoLabel.setJustificationType (juce::Justification::centredRight);
-    tempoLabel.setColour (juce::Label::textColourId, juce::Colours::white);
-    addAndMakeVisible (tempoLabel);
-
-    tempoSlider.setRange (1.0, 720.0, 1.0);
-    tempoSlider.setValue (120.0, juce::dontSendNotification);
-    tempoSlider.setSliderStyle (juce::Slider::IncDecButtons);
-    tempoSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 44, 20);
-    tempoSlider.setTooltip ("Count-in tempo (BPM)");
-    tempoSlider.addListener (this);
-    addAndMakeVisible (tempoSlider);
+    countInPanel.countSlider.addListener (this);
+    countInPanel.tempoSlider.addListener (this);
+    countInPanel.onEnabledChanged = [this]
+    {
+        syncCountInSettingsToEngine();
+        scheduleConfigSave();
+    };
+    addAndMakeVisible (countInPanel);
 
     speedLabel.setJustificationType (juce::Justification::centredRight);
     speedLabel.setColour (juce::Label::textColourId, juce::Colours::white);
@@ -111,7 +94,7 @@ MainComponent::MainComponent()
     mixer.onCountInBeat = [safeThis = juce::Component::SafePointer<MainComponent> (this)] (int)
     {
         if (safeThis != nullptr)
-            safeThis->countInLed.flash();
+            safeThis->countInPanel.led.flash();
     };
 
     syncCountInSettingsToEngine();
@@ -131,8 +114,8 @@ MainComponent::~MainComponent()
     defaultOutputWatcher.reset();
     deviceManager.removeChangeListener (this);
     deviceManager.removeAudioCallback (&mixer);
-    countSlider.removeListener (this);
-    tempoSlider.removeListener (this);
+    countInPanel.countSlider.removeListener (this);
+    countInPanel.tempoSlider.removeListener (this);
     speedSlider.removeListener (this);
     removeKeyListener (this);
 
@@ -159,15 +142,7 @@ void MainComponent::resized()
     transport.removeFromLeft (6);
     playButton.setBounds (transport.removeFromLeft (36));
     transport.removeFromLeft (10);
-    countInLed.setBounds (transport.removeFromLeft (18).withSizeKeepingCentre (16, 16));
-    transport.removeFromLeft (8);
-
-    countLabel.setBounds (transport.removeFromLeft (44));
-    countSlider.setBounds (transport.removeFromLeft (78));
-    transport.removeFromLeft (8);
-
-    tempoLabel.setBounds (transport.removeFromLeft (48));
-    tempoSlider.setBounds (transport.removeFromLeft (90));
+    countInPanel.setBounds (transport.removeFromLeft (CountInPanel::preferredWidth));
     transport.removeFromLeft (10);
 
     speedLabel.setBounds (transport.removeFromLeft (48));
@@ -462,7 +437,7 @@ void MainComponent::sliderValueChanged (juce::Slider* slider)
         mixer.setSpeed (speedSlider.getValue());
         scheduleConfigSave();
     }
-    else if (slider == &countSlider || slider == &tempoSlider)
+    else if (slider == &countInPanel.countSlider || slider == &countInPanel.tempoSlider)
     {
         syncCountInSettingsToEngine();
         scheduleConfigSave();
@@ -614,8 +589,9 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
         applyConfigToTracks (config);
         mixer.setSpeed (config.playbackSpeed);
         speedSlider.setValue (config.playbackSpeed, juce::dontSendNotification);
-        countSlider.setValue ((double) config.countIn, juce::dontSendNotification);
-        tempoSlider.setValue ((double) config.tempo, juce::dontSendNotification);
+        countInPanel.setCountInEnabled (config.countInEnabled);
+        countInPanel.countSlider.setValue ((double) config.countIn, juce::dontSendNotification);
+        countInPanel.tempoSlider.setValue ((double) config.tempo, juce::dontSendNotification);
 
         const auto total = mixer.getTotalLengthSamples();
         playStartSample = juce::jlimit<juce::int64> (0, juce::jmax<juce::int64> (0, total), config.playStart);
@@ -768,15 +744,16 @@ void MainComponent::applyConfigToTracks (const MixerConfig& config)
 void MainComponent::resetPlaybackSettingsToDefaults()
 {
     endPlaybackFollow();
-    countInLed.clear();
+    countInPanel.led.clear();
 
     mixer.clearRange();
     mixer.setSpeed (1.0);
     mixer.setPositionSamples (0);
 
     speedSlider.setValue (1.0, juce::dontSendNotification);
-    countSlider.setValue (0.0, juce::dontSendNotification);
-    tempoSlider.setValue (120.0, juce::dontSendNotification);
+    countInPanel.setCountInEnabled (false);
+    countInPanel.countSlider.setValue (0.0, juce::dontSendNotification);
+    countInPanel.tempoSlider.setValue (120.0, juce::dontSendNotification);
     playStartSample = 0;
     syncCountInSettingsToEngine();
     mixer.setPlayStartSample (playStartSample);
@@ -806,8 +783,9 @@ void MainComponent::saveConfig()
     config.viewStart = viewStart;
     config.viewLength = viewLength;
     config.fullscreen = fullscreen;
-    config.countIn = juce::jmax (0, (int) std::lround (countSlider.getValue()));
-    config.tempo = juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue()));
+    config.countInEnabled = countInPanel.isCountInEnabled();
+    config.countIn = juce::jmax (0, (int) std::lround (countInPanel.countSlider.getValue()));
+    config.tempo = juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue()));
     config.playStart = playStartSample;
 
     if (mixer.hasRange())
@@ -908,14 +886,14 @@ void MainComponent::togglePlayback()
     if (mixer.isPlaying())
     {
         mixer.stop();
-        countInLed.clear();
+        countInPanel.led.clear();
         endPlaybackFollow();
         refreshTransportUI();
         return;
     }
 
-    const auto counts = juce::jmax (0, (int) std::lround (countSlider.getValue()));
-    const auto tempo = juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue()));
+    const auto counts = effectiveCountInBeats();
+    const auto tempo = juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue()));
 
     if (counts > 0 && isPlayheadAtPlayStart())
         mixer.startWithCountIn (counts, tempo, playStartSample);
@@ -930,8 +908,8 @@ void MainComponent::togglePlayback()
 
 void MainComponent::goToPlaybackStart()
 {
-    const auto counts = juce::jmax (0, (int) std::lround (countSlider.getValue()));
-    const auto tempo = juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue()));
+    const auto counts = effectiveCountInBeats();
+    const auto tempo = juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue()));
 
     // Already playing: restart from the start point, preceded by the count-in.
     if (mixer.isPlaying() && counts > 0)
@@ -1248,10 +1226,18 @@ void MainComponent::setPlayStartFromWaveform (juce::int64 sample)
     scheduleConfigSave();
 }
 
+int MainComponent::effectiveCountInBeats() const
+{
+    if (! countInPanel.isCountInEnabled())
+        return 0;
+
+    return juce::jmax (0, (int) std::lround (countInPanel.countSlider.getValue()));
+}
+
 void MainComponent::syncCountInSettingsToEngine()
 {
-    mixer.setCountInSettings (juce::jmax (0, (int) std::lround (countSlider.getValue())),
-                              juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue())));
+    mixer.setCountInSettings (effectiveCountInBeats(),
+                              juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue())));
 }
 
 void MainComponent::applyPlayStartToRows()
