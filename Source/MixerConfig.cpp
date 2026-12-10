@@ -43,6 +43,12 @@ MixerConfig MixerConfig::load (const juce::File& directory)
     if (root->hasProperty ("fullscreen"))
         config.fullscreen = (bool) root->getProperty ("fullscreen");
 
+    if (root->hasProperty ("countIn"))
+        config.countIn = juce::jmax (0, (int) (double) root->getProperty ("countIn"));
+
+    if (root->hasProperty ("tempo"))
+        config.tempo = juce::jlimit (1, 720, (int) (double) root->getProperty ("tempo"));
+
     if (auto* trackObjects = root->getProperty ("tracks").getDynamicObject())
     {
         for (const auto& entry : trackObjects->getProperties())
@@ -92,6 +98,8 @@ bool MixerConfig::save (const juce::File& directory) const
     root->setProperty ("viewStart", (double) viewStart);
     root->setProperty ("viewLength", (double) viewLength);
     root->setProperty ("fullscreen", fullscreen);
+    root->setProperty ("countIn", countIn);
+    root->setProperty ("tempo", tempo);
     root->setProperty ("tracks", juce::var (trackObjects));
 
     return getFileFor (directory).replaceWithText (juce::JSON::toString (juce::var (root)));

@@ -1,6 +1,7 @@
 #include "MixerEngine.h"
 
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -50,6 +51,8 @@ void MixerEngine::setTracks (TrackList&& newTracks, double sampleRateOfTracks)
 
     totalLength.store (longest);
     playing.store (false);
+    countInActive.store (false);
+    countInBeepSamplesRemaining.store (0);
     playhead.store (0.0);
     rangeStart.store (-1);
     rangeEnd.store (-1);
@@ -140,6 +143,9 @@ void MixerEngine::start()
     if (totalLength.load() <= 0)
         return;
 
+    countInActive.store (false);
+    countInBeepSamplesRemaining.store (0);
+
     const auto from = (double) getRangeStart();
     const auto to = (double) getRangeEnd();
     const auto position = playhead.load();
@@ -154,9 +160,43 @@ void MixerEngine::start()
     playing.store (true);
 }
 
+void MixerEngine::startWithCountIn (int counts, int tempoBpm, juce::int64 songStartSample)
+{
+    if (totalLength.load() <= 0)
+        return;
+
+    const auto clampedCounts = juce::jmax (0, counts);
+    const auto clampedTempo = juce::jlimit (1, 720, tempoBpm);
+
+    if (clampedCounts <= 0)
+    {
+        setPositionSamples (songStartSample);
+        start();
+        return;
+    }
+
+    const auto rate = deviceSampleRate.load() > 0.0 ? deviceSampleRate.load()
+                     : (projectSampleRate > 0.0 ? projectSampleRate : 48000.0);
+
+    countInActive.store (true);
+    countInBeats.store (clampedCounts);
+    countInNextBeat.store (0);
+    countInSamplesPerBeat.store (rate * 60.0 / (double) clampedTempo);
+    countInPosition.store (0.0);
+    countInSongStart.store (clampToTimeline (songStartSample));
+    countInBeepSamplesRemaining.store (0);
+    countInBeepPhase.store (0.0);
+
+    playhead.store ((double) countInSongStart.load());
+    stretcherNeedsReset.store (true);
+    playing.store (true);
+}
+
 void MixerEngine::stop()
 {
     playing.store (false);
+    countInActive.store (false);
+    countInBeepSamplesRemaining.store (0);
 }
 
 void MixerEngine::togglePlayPause()
@@ -165,6 +205,78 @@ void MixerEngine::togglePlayPause()
         stop();
     else
         start();
+}
+
+juce::int64 MixerEngine::findFirstAudioSample (float amplitudeThreshold) const
+{
+    const juce::SpinLock::ScopedLockType lock (trackLock);
+
+    auto earliest = std::numeric_limits<juce::int64>::max();
+
+    for (const auto& track : tracks)
+    {
+        if (track == nullptr)
+            continue;
+
+        const auto length = track->audio.getNumSamples();
+
+        if (length <= 0)
+            continue;
+
+        auto foundInTrack = length;
+
+        if (! track->peakMax.empty())
+        {
+            const auto numBins = (int) track->peakMax.size();
+
+            for (int bin = 0; bin < numBins; ++bin)
+            {
+                if (track->peakMax[(size_t) bin] < amplitudeThreshold
+                    && track->peakMin[(size_t) bin] > -amplitudeThreshold)
+                {
+                    continue;
+                }
+
+                const auto start = (int) ((juce::int64) bin * length / numBins);
+                const auto end = juce::jmax (start + 1, (int) ((juce::int64) (bin + 1) * length / numBins));
+
+                for (int i = start; i < end; ++i)
+                {
+                    for (int channel = 0; channel < track->audio.getNumChannels(); ++channel)
+                    {
+                        if (std::abs (track->audio.getSample (channel, i)) >= amplitudeThreshold)
+                        {
+                            foundInTrack = i;
+                            goto nextTrack;
+                        }
+                    }
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < length; ++i)
+            {
+                for (int channel = 0; channel < track->audio.getNumChannels(); ++channel)
+                {
+                    if (std::abs (track->audio.getSample (channel, i)) >= amplitudeThreshold)
+                    {
+                        foundInTrack = i;
+                        goto nextTrack;
+                    }
+                }
+            }
+        }
+
+       nextTrack:
+        if (foundInTrack < length)
+            earliest = juce::jmin (earliest, (juce::int64) foundInTrack);
+    }
+
+    if (earliest == std::numeric_limits<juce::int64>::max())
+        return 0;
+
+    return earliest;
 }
 
 void MixerEngine::setPositionSamples (juce::int64 newPosition)
@@ -322,6 +434,124 @@ void MixerEngine::audioDeviceStopped()
     stretcherNeedsReset.store (true);
 }
 
+void MixerEngine::emitCountInBeat (int beatIndex)
+{
+    if (onCountInBeat == nullptr)
+        return;
+
+    juce::MessageManager::callAsync ([callback = onCountInBeat, beatIndex]
+    {
+        if (callback != nullptr)
+            callback (beatIndex);
+    });
+}
+
+void MixerEngine::renderCountIn (float* const* outputChannelData, int numOutputChannels, int numSamples)
+{
+    constexpr double beepHz = 1000.0;
+    constexpr double beepSeconds = 0.05;
+    constexpr float beepGain = 0.35f;
+
+    const auto rate = deviceSampleRate.load() > 0.0 ? deviceSampleRate.load()
+                     : (projectSampleRate > 0.0 ? projectSampleRate : 48000.0);
+    const auto samplesPerBeat = countInSamplesPerBeat.load();
+    const auto totalBeats = countInBeats.load();
+    const auto beepLength = juce::jmax (1, (int) std::lround (rate * beepSeconds));
+
+    auto position = countInPosition.load();
+    auto nextBeat = countInNextBeat.load();
+    auto beepRemaining = countInBeepSamplesRemaining.load();
+    auto beepPhase = countInBeepPhase.load();
+
+    auto rendered = 0;
+
+    while (rendered < numSamples)
+    {
+        const auto countInEnd = samplesPerBeat * (double) totalBeats;
+
+        if (position + 0.0001 >= countInEnd)
+        {
+            countInPosition.store (countInEnd);
+            countInNextBeat.store (totalBeats);
+            countInBeepSamplesRemaining.store (0);
+            finishCountInAndStartAudio (outputChannelData, numOutputChannels, rendered, numSamples - rendered);
+            return;
+        }
+
+        if (nextBeat < totalBeats && position + 0.0001 >= samplesPerBeat * (double) nextBeat)
+        {
+            emitCountInBeat (nextBeat);
+            beepRemaining = beepLength;
+            beepPhase = 0.0;
+            ++nextBeat;
+        }
+
+        const auto samplesUntilNextBeat = nextBeat < totalBeats
+            ? juce::jmax (1, (int) std::ceil (samplesPerBeat * (double) nextBeat - position))
+            : juce::jmax (1, (int) std::ceil (countInEnd - position));
+        const auto chunk = juce::jmin (numSamples - rendered, samplesUntilNextBeat);
+
+        for (int i = 0; i < chunk; ++i)
+        {
+            auto sample = 0.0f;
+
+            if (beepRemaining > 0)
+            {
+                const auto envelope = (float) beepRemaining / (float) beepLength;
+                sample = (float) std::sin (beepPhase * juce::MathConstants<double>::twoPi) * beepGain * envelope;
+                beepPhase += beepHz / rate;
+
+                if (beepPhase >= 1.0)
+                    beepPhase -= 1.0;
+
+                --beepRemaining;
+            }
+
+            for (int channel = 0; channel < numOutputChannels; ++channel)
+                if (outputChannelData[channel] != nullptr)
+                    outputChannelData[channel][rendered + i] = sample;
+        }
+
+        position += (double) chunk;
+        rendered += chunk;
+    }
+
+    countInPosition.store (position);
+    countInNextBeat.store (nextBeat);
+    countInBeepSamplesRemaining.store (beepRemaining);
+    countInBeepPhase.store (beepPhase);
+}
+
+void MixerEngine::finishCountInAndStartAudio (float* const* outputChannelData,
+                                              int numOutputChannels,
+                                              int destOffset,
+                                              int numSamples)
+{
+    countInActive.store (false);
+    countInBeepSamplesRemaining.store (0);
+
+    playhead.store ((double) countInSongStart.load());
+    stretcherNeedsReset.store (true);
+
+    if (numSamples <= 0)
+        return;
+
+    // Render the first audio block into the remaining part of this callback.
+    if (destOffset == 0)
+    {
+        renderPlayback (outputChannelData, numOutputChannels, numSamples);
+        return;
+    }
+
+    float* offsetChannels[8] {};
+    const auto channelsToWrite = juce::jmin (numOutputChannels, 8);
+
+    for (int ch = 0; ch < channelsToWrite; ++ch)
+        offsetChannels[ch] = outputChannelData[ch] != nullptr ? outputChannelData[ch] + destOffset : nullptr;
+
+    renderPlayback (offsetChannels, channelsToWrite, numSamples);
+}
+
 void MixerEngine::audioDeviceIOCallbackWithContext (const float* const*,
                                                     int,
                                                     float* const* outputChannelData,
@@ -338,6 +568,17 @@ void MixerEngine::audioDeviceIOCallbackWithContext (const float* const*,
     if (! lock.isLocked() || tracks.empty() || ! playing.load())
         return;
 
+    if (countInActive.load())
+    {
+        renderCountIn (outputChannelData, numOutputChannels, numSamples);
+        return;
+    }
+
+    renderPlayback (outputChannelData, numOutputChannels, numSamples);
+}
+
+void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutputChannels, int numSamples)
+{
     const auto from = (double) getRangeStart();
     const auto to = (double) getRangeEnd();
 

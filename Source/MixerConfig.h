@@ -30,6 +30,12 @@ struct MixerConfig
 
     bool fullscreen = false;
 
+    /** Count-in beats before playback; 0 disables count-in. */
+    int countIn = 0;
+
+    /** Count-in tempo in beats per minute. */
+    int tempo = 120;
+
     /** Keyed on file name, so files can be added to the folder later. */
     std::map<juce::String, TrackSettings> tracks;
 

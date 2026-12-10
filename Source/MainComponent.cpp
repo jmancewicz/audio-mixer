@@ -33,6 +33,32 @@ MainComponent::MainComponent()
     playButton.onClick = [this] { togglePlayback(); };
     addAndMakeVisible (playButton);
 
+    addAndMakeVisible (countInLed);
+
+    countLabel.setJustificationType (juce::Justification::centredRight);
+    countLabel.setColour (juce::Label::textColourId, juce::Colours::white);
+    addAndMakeVisible (countLabel);
+
+    countSlider.setRange (0.0, 32.0, 1.0);
+    countSlider.setValue (0.0, juce::dontSendNotification);
+    countSlider.setSliderStyle (juce::Slider::IncDecButtons);
+    countSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 36, 20);
+    countSlider.setTooltip ("Count-in beats (0 = off)");
+    countSlider.addListener (this);
+    addAndMakeVisible (countSlider);
+
+    tempoLabel.setJustificationType (juce::Justification::centredRight);
+    tempoLabel.setColour (juce::Label::textColourId, juce::Colours::white);
+    addAndMakeVisible (tempoLabel);
+
+    tempoSlider.setRange (1.0, 720.0, 1.0);
+    tempoSlider.setValue (120.0, juce::dontSendNotification);
+    tempoSlider.setSliderStyle (juce::Slider::IncDecButtons);
+    tempoSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 44, 20);
+    tempoSlider.setTooltip ("Count-in tempo (BPM)");
+    tempoSlider.addListener (this);
+    addAndMakeVisible (tempoSlider);
+
     speedLabel.setJustificationType (juce::Justification::centredRight);
     speedLabel.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (speedLabel);
@@ -82,6 +108,12 @@ MainComponent::MainComponent()
                              juce::dontSendNotification);
     };
 
+    mixer.onCountInBeat = [safeThis = juce::Component::SafePointer<MainComponent> (this)] (int)
+    {
+        if (safeThis != nullptr)
+            safeThis->countInLed.flash();
+    };
+
     startTimerHz (uiTimerHz);
     restoreLastDirectory();
 }
@@ -92,9 +124,12 @@ MainComponent::~MainComponent()
     saveConfig();
     AppSettings::saveIfNeeded();
 
+    mixer.onCountInBeat = nullptr;
     defaultOutputWatcher.reset();
     deviceManager.removeChangeListener (this);
     deviceManager.removeAudioCallback (&mixer);
+    countSlider.removeListener (this);
+    tempoSlider.removeListener (this);
     speedSlider.removeListener (this);
     removeKeyListener (this);
 
@@ -120,13 +155,23 @@ void MainComponent::resized()
     goToStartButton.setBounds (transport.removeFromLeft (36));
     transport.removeFromLeft (6);
     playButton.setBounds (transport.removeFromLeft (36));
-    transport.removeFromLeft (12);
+    transport.removeFromLeft (10);
+    countInLed.setBounds (transport.removeFromLeft (18).withSizeKeepingCentre (16, 16));
+    transport.removeFromLeft (8);
+
+    countLabel.setBounds (transport.removeFromLeft (44));
+    countSlider.setBounds (transport.removeFromLeft (78));
+    transport.removeFromLeft (8);
+
+    tempoLabel.setBounds (transport.removeFromLeft (48));
+    tempoSlider.setBounds (transport.removeFromLeft (90));
+    transport.removeFromLeft (10);
 
     speedLabel.setBounds (transport.removeFromLeft (48));
-    speedSlider.setBounds (transport.removeFromLeft (180));
+    speedSlider.setBounds (transport.removeFromLeft (160));
     transport.removeFromLeft (12);
 
-    statusLabel.setBounds (transport.removeFromRight (220));
+    statusLabel.setBounds (transport.removeFromRight (180));
     transport.removeFromRight (8);
     directoryLabel.setBounds (transport);
 
@@ -388,6 +433,10 @@ void MainComponent::sliderValueChanged (juce::Slider* slider)
         mixer.setSpeed (speedSlider.getValue());
         scheduleConfigSave();
     }
+    else if (slider == &countSlider || slider == &tempoSlider)
+    {
+        scheduleConfigSave();
+    }
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
@@ -530,6 +579,8 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
         applyConfigToTracks (config);
         mixer.setSpeed (config.playbackSpeed);
         speedSlider.setValue (config.playbackSpeed, juce::dontSendNotification);
+        countSlider.setValue ((double) config.countIn, juce::dontSendNotification);
+        tempoSlider.setValue ((double) config.tempo, juce::dontSendNotification);
 
         const auto total = mixer.getTotalLengthSamples();
         resetTimelineView();
@@ -671,12 +722,15 @@ void MainComponent::applyConfigToTracks (const MixerConfig& config)
 void MainComponent::resetPlaybackSettingsToDefaults()
 {
     endPlaybackFollow();
+    countInLed.clear();
 
     mixer.clearRange();
     mixer.setSpeed (1.0);
     mixer.setPositionSamples (0);
 
     speedSlider.setValue (1.0, juce::dontSendNotification);
+    countSlider.setValue (0.0, juce::dontSendNotification);
+    tempoSlider.setValue (120.0, juce::dontSendNotification);
     resetTimelineView();
     lastDisplayedPlayhead = -1;
 
@@ -703,6 +757,8 @@ void MainComponent::saveConfig()
     config.viewStart = viewStart;
     config.viewLength = viewLength;
     config.fullscreen = fullscreen;
+    config.countIn = juce::jmax (0, (int) std::lround (countSlider.getValue()));
+    config.tempo = juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue()));
 
     if (mixer.hasRange())
     {
@@ -799,13 +855,30 @@ void MainComponent::refreshPlayheadDisplay (bool allowPlaybackFollow)
 
 void MainComponent::togglePlayback()
 {
-    const auto starting = ! mixer.isPlaying();
-    mixer.togglePlayPause();
-
-    if (starting && mixer.isPlaying())
-        beginPlaybackFollow();
-    else if (! mixer.isPlaying())
+    if (mixer.isPlaying())
+    {
+        mixer.stop();
+        countInLed.clear();
         endPlaybackFollow();
+        refreshTransportUI();
+        return;
+    }
+
+    const auto counts = juce::jmax (0, (int) std::lround (countSlider.getValue()));
+    const auto tempo = juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue()));
+
+    if (counts > 0)
+    {
+        const auto songStart = mixer.findFirstAudioSample();
+        mixer.startWithCountIn (counts, tempo, songStart);
+    }
+    else
+    {
+        mixer.start();
+    }
+
+    if (mixer.isPlaying())
+        beginPlaybackFollow();
 
     refreshTransportUI();
 }

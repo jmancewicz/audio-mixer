@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AppSettings.h"
+#include "CountInLed.h"
 #include "DirectoryLoader.h"
 #include "MixerConfig.h"
 #include "MixerEngine.h"
@@ -101,6 +102,11 @@ private:
     juce::Label directoryLabel;
     TransportIconButton goToStartButton { TransportIconButton::Icon::goToStart };
     TransportIconButton playButton { TransportIconButton::Icon::play };
+    CountInLed countInLed;
+    juce::Label countLabel { {}, "Count" };
+    juce::Slider countSlider;
+    juce::Label tempoLabel { {}, "Tempo" };
+    juce::Slider tempoSlider;
     juce::Label speedLabel { {}, "Speed" };
     juce::Slider speedSlider;
     juce::Label statusLabel;

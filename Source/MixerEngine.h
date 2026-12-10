@@ -74,6 +74,16 @@ public:
     void stop();
     void togglePlayPause();
     bool isPlaying() const noexcept { return playing.load(); }
+    bool isCountingIn() const noexcept { return countInActive.load(); }
+
+    /**
+        Starts a count-in of `counts` beats at `tempoBpm`, then begins playback
+        from `songStartSample` on the following beat.
+    */
+    void startWithCountIn (int counts, int tempoBpm, juce::int64 songStartSample);
+
+    /** Earliest non-silent sample across all tracks, ignoring mute/solo. */
+    juce::int64 findFirstAudioSample (float amplitudeThreshold = 0.001f) const;
 
     /** Playhead in samples on the shared timeline. */
     juce::int64 getPositionSamples() const noexcept { return (juce::int64) playhead.load(); }
@@ -122,6 +132,9 @@ public:
     /** Set when the device opens at a rate the tracks were not decoded for. */
     std::function<void()> onSampleRateMismatch;
 
+    /** Fired on the message thread for each count-in beat (0-based index). */
+    std::function<void (int beatIndex)> onCountInBeat;
+
 private:
     void addTracksInto (float* const* outputChannelData,
                         int numOutputChannels,
@@ -137,6 +150,13 @@ private:
 
     juce::int64 clampToTimeline (juce::int64 position) const;
     void resetStretcherToPlayhead();
+    void renderCountIn (float* const* outputChannelData, int numOutputChannels, int numSamples);
+    void finishCountInAndStartAudio (float* const* outputChannelData,
+                                     int numOutputChannels,
+                                     int destOffset,
+                                     int numSamples);
+    void renderPlayback (float* const* outputChannelData, int numOutputChannels, int numSamples);
+    void emitCountInBeat (int beatIndex);
 
     /** Guards the track list. The audio thread only ever tries the lock. */
     mutable juce::SpinLock trackLock;
@@ -158,6 +178,15 @@ private:
     TimeStretcher stretcher;
     juce::AudioBuffer<float> stretchOutput;
     std::atomic<bool> stretcherNeedsReset { true };
+
+    std::atomic<bool> countInActive { false };
+    std::atomic<int> countInBeats { 0 };
+    std::atomic<int> countInNextBeat { 0 };
+    std::atomic<double> countInSamplesPerBeat { 0.0 };
+    std::atomic<double> countInPosition { 0.0 };
+    std::atomic<juce::int64> countInSongStart { 0 };
+    std::atomic<int> countInBeepSamplesRemaining { 0 };
+    std::atomic<double> countInBeepPhase { 0.0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MixerEngine)
 };
