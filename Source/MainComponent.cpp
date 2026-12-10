@@ -192,7 +192,7 @@ void MainComponent::resized()
 //==============================================================================
 juce::StringArray MainComponent::getMenuBarNames()
 {
-    return { "File", "View", "Audio" };
+    return { "File", "View", "Audio", "Help" };
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juce::String&)
@@ -245,6 +245,10 @@ juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juc
                           preferred.isNotEmpty() && preferred == name);
         }
     }
+    else if (topLevelMenuIndex == 3)
+    {
+        menu.addItem (showHelpCmd, "Audio Mixer Help");
+    }
 
     return menu;
 }
@@ -269,6 +273,10 @@ void MainComponent::menuItemSelected (int menuItemID, int)
     else if (menuItemID == toggleFullscreenCmd)
     {
         toggleFullscreen();
+    }
+    else if (menuItemID == showHelpCmd)
+    {
+        showHelp();
     }
     else if (menuItemID == outputDeviceSystemDefaultCmd
              || (menuItemID >= outputDeviceBase && menuItemID <= outputDeviceEnd))
@@ -961,6 +969,15 @@ void MainComponent::setFullscreenEnabled (bool shouldBeFullscreen)
         if (isShowing())
             grabKeyboardFocus();
     }
+}
+
+void MainComponent::showHelp()
+{
+    if (helpWindow == nullptr)
+        helpWindow = std::make_unique<HelpWindow>();
+
+    helpWindow->setVisible (true);
+    helpWindow->toFront (true);
 }
 
 void MainComponent::exportMixFile()

@@ -3,6 +3,7 @@
 #include "AppSettings.h"
 #include "CountInLed.h"
 #include "DirectoryLoader.h"
+#include "HelpWindow.h"
 #include "MixerConfig.h"
 #include "MixerEngine.h"
 #include "SystemDefaultOutputWatcher.h"
@@ -42,7 +43,8 @@ private:
         toggleFullscreenCmd = 200,
         outputDeviceSystemDefaultCmd = 300,
         outputDeviceBase = 301,
-        outputDeviceEnd = 399
+        outputDeviceEnd = 399,
+        showHelpCmd = 400
     };
 
     void timerCallback() override;
@@ -66,6 +68,7 @@ private:
     void toggleFullscreen();
     void setFullscreenEnabled (bool shouldBeFullscreen);
     void exportMixFile();
+    void showHelp();
     void rememberDirectory (const juce::File& directory);
     void restoreLastDirectory();
     void seekAll (juce::int64 sample);
@@ -125,6 +128,7 @@ private:
     bool fullscreen = false;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
+    std::unique_ptr<HelpWindow> helpWindow;
     std::unique_ptr<DirectoryLoader> activeLoader;
     std::unique_ptr<SystemDefaultOutputWatcher> defaultOutputWatcher;
 
