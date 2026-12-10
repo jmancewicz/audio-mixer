@@ -1,0 +1,127 @@
+# Audio Mixer
+
+A small macOS app for practicing along with multitrack stems. Point it at a folder of audio files (or a Logic Pro project) and it shows one waveform per track, lets you mute, solo and re-balance them, slow the music down without changing pitch, loop a section, and play a count-in before the song starts.
+
+![Audio Mixer showing five stem tracks](docs/screenshot.png)
+
+Built with C++17 and [JUCE](https://juce.com).
+
+## Features
+
+- **One row per track**: waveform, mute (`M`), solo (`S`) and volume box for each audio file, all sharing a single playhead so tracks stay in sync.
+- **Folders and Logic projects**: open any folder of audio, or a `.logicx` package (its `Media/Audio Files` AIFFs are used).
+- **Slow-down practice**: playback speed from 0.10x to 1.00x with pitch preserved.
+- **Loop region**: drag on a waveform to set in/out points; playback loops between them.
+- **Play-start marker**: a green marker that "go to start" jumps to, and that the count-in leads into.
+- **Count-in**: a configurable number of beats (0 to 32) at a tempo of 1 to 720 BPM, with a flashing LED and a beep. The song starts on beat count + 1.
+- **Zoom and pan** the shared timeline.
+- **Export Mix**: renders the current mix (respecting mute, solo and volume, over the loop region if one is set) to a WAV file.
+- **Output device selection** from the Audio menu, with automatic reconnect after sleep/wake and when the system default output changes.
+- **Per-folder memory**: mix, loop, play-start, zoom, count-in and tempo are saved with the audio.
+
+## Using it
+
+1. Choose **File > Open Directory...** (or **Open Recent**) and select a folder of audio or a `.logicx` project.
+2. Press `Space` to play. Click a waveform to move the playhead.
+3. Drag across a waveform to loop a section; shift-click to set where the song "starts".
+4. Set **Count** above 0 to get a count-in whenever playback begins from the start marker.
+
+### How files are picked
+
+- Supported formats are whatever JUCE's basic formats can read (AIFF, WAV, OGG, FLAC, and so on).
+- If several files share a basename (for example `Bass.aif`, `Bass.ogg`, `Bass.wav`), only one is used, preferring AIFF, then OGG, then WAV.
+- If the shortest filename is a prefix of every other filename (a full-song bounce next to its stems), it is skipped.
+- Tracks are sorted by natural filename order.
+
+## Keyboard
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play / pause |
+| `Return` | Go to the play-start marker. If audio is already playing and Count is above 0, the count-in plays first, then the audio starts. |
+| `C` | Clear the loop in/out points |
+| `F` | Toggle full screen |
+| `Option` + `Left` / `Right` | Nudge the loop **in** point earlier / later |
+| `Cmd` or `Ctrl` + `Left` / `Right` | Nudge the loop **out** point earlier / later |
+
+Nudges move by one pixel at the current zoom level, so zooming in gives finer control. Plain arrow keys are left alone so a focused slider or number box keeps its normal behavior.
+
+## Mouse and trackpad
+
+All of these act on any track's waveform; the loop, marker and playhead are shared by every track.
+
+| Gesture | Action |
+| --- | --- |
+| Click | Move the playhead to that point (all tracks) |
+| Drag | Set the loop region from where you pressed to where you release |
+| `Shift` + click | Set the play-start marker at that point |
+| `Shift` + drag | Move the play-start marker as you drag |
+| Two-finger scroll up / down | Zoom the timeline in / out around the pointer |
+| Two-finger scroll left / right | Pan the timeline |
+| Pinch | Zoom in / out around the pointer |
+
+Other controls:
+
+| Control | Action |
+| --- | --- |
+| `|<` button | Go to the play-start marker (same as `Return`) |
+| Play / Pause button | Same as `Space` |
+| `M` / `S` buttons | Mute / solo a track |
+| Volume box | Track volume (type a value or drag) |
+| Count `-` / `+` or typed value | Count-in beats, 0 to 32 (0 turns count-in off) |
+| Tempo `-` / `+` or typed value | Count-in tempo in BPM, 1 to 720 |
+| Speed slider or typed value | Playback speed, 0.10 to 1.00 |
+
+## Menus
+
+- **File**: Open Directory..., Open Recent, Export Mix...
+- **View**: Full Screen
+- **Audio**: System Default, plus every available output device. The choice is remembered; "System Default" follows whatever macOS is using.
+
+## Count-in and the play-start marker
+
+The count-in plays only when playback begins with the playhead sitting on the play-start marker (or when you press `Return` during playback). Starting play from anywhere else just plays. When the song reaches the end and no loop is set, it restarts from the play-start marker, including the count-in. With a loop set, playback loops as usual.
+
+On startup the playhead is placed at the loop in-point if a loop was saved, otherwise at the play-start marker.
+
+## Saved settings
+
+- `audio-mixer.json` is written inside the audio folder. It holds per-track volume, mute and solo, playback speed, loop points, play-start marker, timeline view, full-screen state, count-in beats and tempo. Folders without this file start from default settings.
+- App-wide settings (recent folders, preferred output device) live in `~/Library/Application Support/Audio Mixer`.
+
+## Building
+
+Requirements: macOS 11 or later, Xcode command line tools, CMake 3.22+.
+
+```sh
+# JUCE is expected at external/JUCE (it is not checked in)
+git clone https://github.com/juce-framework/JUCE.git external/JUCE
+
+cmake -B build
+cmake --build build --config Release --target AudioMixer
+```
+
+The app is produced at `build/AudioMixer_artefacts/Release/Audio Mixer.app`. To install it locally:
+
+```sh
+cp -R "build/AudioMixer_artefacts/Release/Audio Mixer.app" /Applications/AudioMixer.app
+codesign --force --deep --sign - /Applications/AudioMixer.app
+```
+
+There is also a `TimeStretcherSineTest` target for checking the time-stretching code with synthetic sine input.
+
+## Source layout
+
+| File | Role |
+| --- | --- |
+| `Source/Main.cpp` | Application entry point and main window |
+| `Source/MainComponent.*` | UI, menus, key handling, transport, config and device handling |
+| `Source/MixerEngine.*` | Audio callback, mixing, looping, count-in, wrap-around |
+| `Source/TimeStretcher.*` | Pitch-preserving slow-down |
+| `Source/TrackRowComponent.*` | One track row (name, M/S, volume, waveform) |
+| `Source/WaveformComponent.*` | Waveform drawing, loop region, markers, mouse gestures |
+| `Source/DirectoryLoader.*` | Finding, de-duplicating and loading audio files |
+| `Source/MixerConfig.*` | Per-folder `audio-mixer.json` |
+| `Source/AppSettings.*` | App-wide settings |
+| `Source/SystemDefaultOutputWatcher.h` | Detects macOS default output device changes |
+| `Source/CountInLed.h`, `Source/TransportIconButton.h` | Small custom widgets |
