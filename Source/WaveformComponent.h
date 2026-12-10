@@ -23,12 +23,13 @@ public:
 
     void setPlayheadSample (juce::int64 samplePosition);
     void setSelection (bool hasSelection, juce::int64 start, juce::int64 end);
+    void setPlayStartSample (juce::int64 samplePosition);
 
     /** Called for a click with no drag (no shift). */
     std::function<void (juce::int64)> onSeek;
-    /** Shift-click: set loop region between the playhead and this sample. */
-    std::function<void (juce::int64)> onLoopToPlayhead;
-    /** Called continuously while dragging out a range. */
+    /** Shift-click/drag: set the normal-play start point. */
+    std::function<void (juce::int64)> onPlayStartSet;
+    /** Called continuously while dragging out a range (no shift). */
     std::function<void (juce::int64, juce::int64)> onRangeDragged;
     /** Pinch/scroll zoom around an anchor sample. Factor > 1 zooms in. */
     std::function<void (juce::int64, double)> onZoom;
@@ -63,6 +64,9 @@ private:
 
     juce::int64 playheadSample = 0;
     float playheadX = 0.0f;
+
+    juce::int64 playStartSample = 0;
+    float playStartX = 0.0f;
 
     bool selectionActive = false;
     juce::int64 selectionStart = 0, selectionEnd = 0;

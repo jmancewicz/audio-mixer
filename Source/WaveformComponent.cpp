@@ -11,6 +11,7 @@ namespace
     const auto waveDimmedColour = juce::Colour (0xff3c4a56);
     const auto selectionFillColour = juce::Colour (0x33ffd479);
     const auto selectionEdgeColour = juce::Colour (0xffffd479);
+    const auto playStartColour = juce::Colour (0xff6dff9a);
     const auto playheadColour = juce::Colour (0xffff4d4d);
 
     constexpr float dragThresholdPixels = 3.0f;
@@ -58,6 +59,7 @@ void WaveformComponent::setViewRange (juce::int64 viewStartSample, juce::int64 v
     viewStart = start;
     viewLength = length;
     playheadX = sampleToX (playheadSample);
+    playStartX = sampleToX (playStartSample);
     renderWaveformImage();
     repaint();
 }
@@ -111,10 +113,28 @@ void WaveformComponent::setSelection (bool hasSelection, juce::int64 start, juce
     repaint();
 }
 
+void WaveformComponent::setPlayStartSample (juce::int64 samplePosition)
+{
+    if (playStartSample == samplePosition)
+        return;
+
+    const auto previousX = playStartX;
+    playStartSample = samplePosition;
+    playStartX = sampleToX (samplePosition);
+
+    if ((previousX < 0.0f && playStartX < 0.0f) || (previousX > (float) getWidth() && playStartX > (float) getWidth()))
+        return;
+
+    const auto from = (int) std::floor (juce::jmin (previousX, playStartX)) - 2;
+    const auto to = (int) std::ceil (juce::jmax (previousX, playStartX)) + 2;
+    repaint (from, 0, to - from, getHeight());
+}
+
 //==============================================================================
 void WaveformComponent::resized()
 {
     playheadX = sampleToX (playheadSample);
+    playStartX = sampleToX (playStartSample);
     renderWaveformImage();
 }
 
@@ -219,6 +239,12 @@ void WaveformComponent::paint (juce::Graphics& g)
         }
     }
 
+    if (playStartX >= 0.0f && playStartX <= width)
+    {
+        g.setColour (playStartColour);
+        g.fillRect (playStartX - 0.5f, 0.0f, 1.5f, height);
+    }
+
     if (playheadX >= 0.0f && playheadX <= width)
     {
         g.setColour (playheadColour);
@@ -254,9 +280,14 @@ void WaveformComponent::mouseDrag (const juce::MouseEvent& event)
     if (track == nullptr || timelineLength <= 0)
         return;
 
-    // Shift-click is reserved for playhead-relative looping, not drag-select.
+    // Shift-drag moves the play-start marker.
     if (event.mods.isShiftDown())
+    {
+        if (onPlayStartSet != nullptr)
+            onPlayStartSet (xToSample ((float) event.position.x));
+
         return;
+    }
 
     if (! dragIsSelection && std::abs (event.position.x - dragAnchorX) < dragThresholdPixels)
         return;
@@ -274,15 +305,15 @@ void WaveformComponent::mouseUp (const juce::MouseEvent& event)
 
     const auto sample = xToSample ((float) event.position.x);
 
-    if (dragIsSelection)
+    if (event.mods.isShiftDown())
+    {
+        if (onPlayStartSet != nullptr)
+            onPlayStartSet (sample);
+    }
+    else if (dragIsSelection)
     {
         if (onRangeDragged != nullptr)
             onRangeDragged (dragAnchorSample, sample);
-    }
-    else if (event.mods.isShiftDown())
-    {
-        if (onLoopToPlayhead != nullptr)
-            onLoopToPlayhead (sample);
     }
     else if (onSeek != nullptr)
     {

@@ -1,7 +1,6 @@
 #include "MixerEngine.h"
 
 #include <cmath>
-#include <limits>
 
 namespace
 {
@@ -205,78 +204,6 @@ void MixerEngine::togglePlayPause()
         stop();
     else
         start();
-}
-
-juce::int64 MixerEngine::findFirstAudioSample (float amplitudeThreshold) const
-{
-    const juce::SpinLock::ScopedLockType lock (trackLock);
-
-    auto earliest = std::numeric_limits<juce::int64>::max();
-
-    for (const auto& track : tracks)
-    {
-        if (track == nullptr)
-            continue;
-
-        const auto length = track->audio.getNumSamples();
-
-        if (length <= 0)
-            continue;
-
-        auto foundInTrack = length;
-
-        if (! track->peakMax.empty())
-        {
-            const auto numBins = (int) track->peakMax.size();
-
-            for (int bin = 0; bin < numBins; ++bin)
-            {
-                if (track->peakMax[(size_t) bin] < amplitudeThreshold
-                    && track->peakMin[(size_t) bin] > -amplitudeThreshold)
-                {
-                    continue;
-                }
-
-                const auto start = (int) ((juce::int64) bin * length / numBins);
-                const auto end = juce::jmax (start + 1, (int) ((juce::int64) (bin + 1) * length / numBins));
-
-                for (int i = start; i < end; ++i)
-                {
-                    for (int channel = 0; channel < track->audio.getNumChannels(); ++channel)
-                    {
-                        if (std::abs (track->audio.getSample (channel, i)) >= amplitudeThreshold)
-                        {
-                            foundInTrack = i;
-                            goto nextTrack;
-                        }
-                    }
-                }
-            }
-        }
-        else
-        {
-            for (int i = 0; i < length; ++i)
-            {
-                for (int channel = 0; channel < track->audio.getNumChannels(); ++channel)
-                {
-                    if (std::abs (track->audio.getSample (channel, i)) >= amplitudeThreshold)
-                    {
-                        foundInTrack = i;
-                        goto nextTrack;
-                    }
-                }
-            }
-        }
-
-       nextTrack:
-        if (foundInTrack < length)
-            earliest = juce::jmin (earliest, (juce::int64) foundInTrack);
-    }
-
-    if (earliest == std::numeric_limits<juce::int64>::max())
-        return 0;
-
-    return earliest;
 }
 
 void MixerEngine::setPositionSamples (juce::int64 newPosition)

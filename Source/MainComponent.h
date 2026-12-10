@@ -70,7 +70,9 @@ private:
     void restoreLastDirectory();
     void seekAll (juce::int64 sample);
     void setRangeFromWaveform (juce::int64 start, juce::int64 end);
-    void setLoopFromPlayhead (juce::int64 sample);
+    void setPlayStartFromWaveform (juce::int64 sample);
+    void applyPlayStartToRows();
+    bool isPlayheadAtPlayStart() const;
     void nudgeLoopInPoint (juce::int64 deltaSamples);
     void nudgeLoopOutPoint (juce::int64 deltaSamples);
     juce::int64 loopNudgeStepSamples() const;
@@ -134,6 +136,7 @@ private:
 
     juce::int64 viewStart = 0;
     juce::int64 viewLength = 1;
+    juce::int64 playStartSample = 0;
 
     bool playbackFollowActive = false;
     bool waveformInteractionActive = false;

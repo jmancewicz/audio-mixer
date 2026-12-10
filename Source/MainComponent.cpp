@@ -25,7 +25,7 @@ MainComponent::MainComponent()
     directoryLabel.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (directoryLabel);
 
-    goToStartButton.setTooltip ("Go to start of loop or audio");
+    goToStartButton.setTooltip ("Go to play-start marker");
     goToStartButton.onClick = [this] { goToPlaybackStart(); };
     addAndMakeVisible (goToStartButton);
 
@@ -583,6 +583,7 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
         tempoSlider.setValue ((double) config.tempo, juce::dontSendNotification);
 
         const auto total = mixer.getTotalLengthSamples();
+        playStartSample = juce::jlimit<juce::int64> (0, juce::jmax<juce::int64> (0, total), config.playStart);
         resetTimelineView();
 
         if (config.viewLength > 0 && total > 0)
@@ -662,9 +663,9 @@ void MainComponent::rebuildTrackUI()
             seekAll (sample);
         };
 
-        row->getWaveform().onLoopToPlayhead = [this] (juce::int64 sample)
+        row->getWaveform().onPlayStartSet = [this] (juce::int64 sample)
         {
-            setLoopFromPlayhead (sample);
+            setPlayStartFromWaveform (sample);
         };
 
         row->getWaveform().onRangeDragged = [this] (juce::int64 start, juce::int64 end)
@@ -689,6 +690,7 @@ void MainComponent::rebuildTrackUI()
         };
 
         row->getWaveform().setViewRange (viewStart, viewLength);
+        row->getWaveform().setPlayStartSample (playStartSample);
 
         trackList.addAndMakeVisible (*row);
         rows.push_back (std::move (row));
@@ -731,6 +733,7 @@ void MainComponent::resetPlaybackSettingsToDefaults()
     speedSlider.setValue (1.0, juce::dontSendNotification);
     countSlider.setValue (0.0, juce::dontSendNotification);
     tempoSlider.setValue (120.0, juce::dontSendNotification);
+    playStartSample = 0;
     resetTimelineView();
     lastDisplayedPlayhead = -1;
 
@@ -759,6 +762,7 @@ void MainComponent::saveConfig()
     config.fullscreen = fullscreen;
     config.countIn = juce::jmax (0, (int) std::lround (countSlider.getValue()));
     config.tempo = juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue()));
+    config.playStart = playStartSample;
 
     if (mixer.hasRange())
     {
@@ -867,15 +871,10 @@ void MainComponent::togglePlayback()
     const auto counts = juce::jmax (0, (int) std::lround (countSlider.getValue()));
     const auto tempo = juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue()));
 
-    if (counts > 0)
-    {
-        const auto songStart = mixer.findFirstAudioSample();
-        mixer.startWithCountIn (counts, tempo, songStart);
-    }
+    if (counts > 0 && isPlayheadAtPlayStart())
+        mixer.startWithCountIn (counts, tempo, playStartSample);
     else
-    {
         mixer.start();
-    }
 
     if (mixer.isPlaying())
         beginPlaybackFollow();
@@ -885,8 +884,7 @@ void MainComponent::togglePlayback()
 
 void MainComponent::goToPlaybackStart()
 {
-    // Range start is the loop in-point when set; otherwise the start of the timeline.
-    mixer.setPositionSamples (mixer.getRangeStart());
+    mixer.setPositionSamples (playStartSample);
     lastDisplayedPlayhead = -1;
 
     if (playbackFollowActive)
@@ -1066,9 +1064,25 @@ void MainComponent::setRangeFromWaveform (juce::int64 start, juce::int64 end)
     scheduleConfigSave();
 }
 
-void MainComponent::setLoopFromPlayhead (juce::int64 sample)
+void MainComponent::setPlayStartFromWaveform (juce::int64 sample)
 {
-    setRangeFromWaveform (mixer.getPositionSamples(), sample);
+    const auto total = mixer.getTotalLengthSamples();
+    playStartSample = juce::jlimit<juce::int64> (0, juce::jmax<juce::int64> (0, total), sample);
+    applyPlayStartToRows();
+    scheduleConfigSave();
+}
+
+void MainComponent::applyPlayStartToRows()
+{
+    for (auto& row : rows)
+        row->getWaveform().setPlayStartSample (playStartSample);
+}
+
+bool MainComponent::isPlayheadAtPlayStart() const
+{
+    const auto rate = mixer.getProjectSampleRate() > 0.0 ? mixer.getProjectSampleRate() : 48000.0;
+    const auto tolerance = juce::jmax<juce::int64> (1, (juce::int64) std::llround (rate * 0.005));
+    return std::abs (mixer.getPositionSamples() - playStartSample) <= tolerance;
 }
 
 juce::int64 MainComponent::loopNudgeStepSamples() const

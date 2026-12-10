@@ -36,6 +36,9 @@ struct MixerConfig
     /** Count-in tempo in beats per minute. */
     int tempo = 120;
 
+    /** User-chosen play-start sample; go-to-start and count-in use this. */
+    juce::int64 playStart = 0;
+
     /** Keyed on file name, so files can be added to the folder later. */
     std::map<juce::String, TrackSettings> tracks;
 

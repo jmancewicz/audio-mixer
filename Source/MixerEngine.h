@@ -82,9 +82,6 @@ public:
     */
     void startWithCountIn (int counts, int tempoBpm, juce::int64 songStartSample);
 
-    /** Earliest non-silent sample across all tracks, ignoring mute/solo. */
-    juce::int64 findFirstAudioSample (float amplitudeThreshold = 0.001f) const;
-
     /** Playhead in samples on the shared timeline. */
     juce::int64 getPositionSamples() const noexcept { return (juce::int64) playhead.load(); }
     void setPositionSamples (juce::int64 newPosition);
