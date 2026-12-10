@@ -1,0 +1,1 @@
+pkill -x "Audio Mixer"; sleep 1; rm -rf /Applications/AudioMixer.app && cp -R "/Users/joe/play/audio-mixer/build/AudioMixer_artefacts/Release/Audio Mixer.app" /Applications/AudioMixer.app && codesign --force --deep --sign - /Applications/AudioMixer.app && codesign -v --deep --strict /Applications/AudioMixer.app && echo sig-ok
