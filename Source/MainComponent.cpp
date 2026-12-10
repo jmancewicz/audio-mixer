@@ -905,7 +905,15 @@ void MainComponent::togglePlayback()
 
 void MainComponent::goToPlaybackStart()
 {
-    mixer.setPositionSamples (playStartSample);
+    const auto counts = juce::jmax (0, (int) std::lround (countSlider.getValue()));
+    const auto tempo = juce::jlimit (1, 720, (int) std::lround (tempoSlider.getValue()));
+
+    // Already playing: restart from the start point, preceded by the count-in.
+    if (mixer.isPlaying() && counts > 0)
+        mixer.startWithCountIn (counts, tempo, playStartSample);
+    else
+        mixer.setPositionSamples (playStartSample);
+
     lastDisplayedPlayhead = -1;
 
     if (playbackFollowActive)
