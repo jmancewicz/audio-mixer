@@ -13,6 +13,9 @@ public:
                       { "Return", "Go to the play-start marker. If audio is already playing and the count-in is on, "
                                   "the count-in plays first, then the audio starts." },
                       { "C", "Clear the loop in/out points." },
+                      { "T", "Swap solo and mute: soloed tracks become muted and muted tracks become soloed. "
+                             "Tracks with neither are left alone. Flip between hearing only one instrument and "
+                             "hearing everything except it." },
                       { "F", "Toggle full screen." },
                       { "Option + Left / Right", "Nudge the loop in point earlier / later." },
                       { "Cmd or Ctrl + Left / Right", "Nudge the loop out point earlier / later." } },

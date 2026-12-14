@@ -41,6 +41,7 @@ Built with C++17 and [JUCE](https://juce.com).
 | `Space` | Play / pause |
 | `Return` | Go to the play-start marker. If audio is already playing and the count-in is on, the count-in plays first, then the audio starts. |
 | `C` | Clear the loop in/out points |
+| `T` | Swap solo and mute: every soloed track becomes muted and every muted track becomes soloed. Tracks with neither are left alone, and nothing happens if no track is soloed or muted. Handy for flipping between hearing only one instrument and hearing everything except it. |
 | `F` | Toggle full screen |
 | `Option` + `Left` / `Right` | Nudge the loop **in** point earlier / later |
 | `Cmd` or `Ctrl` + `Left` / `Right` | Nudge the loop **out** point earlier / later |

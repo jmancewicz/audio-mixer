@@ -66,6 +66,7 @@ private:
     void saveConfig();
     void scheduleConfigSave();
     void updateAudibility();
+    void swapSoloAndMute();
     void refreshTransportUI();
     void refreshPlayheadDisplay (bool allowPlaybackFollow = true);
     void clearInOutPoints();

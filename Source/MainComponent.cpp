@@ -458,6 +458,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
         return true;
     }
 
+    if (key.getTextCharacter() == 't' || key.getTextCharacter() == 'T')
+    {
+        swapSoloAndMute();
+        return true;
+    }
+
     if (key.getTextCharacter() == 'c' || key.getTextCharacter() == 'C')
     {
         clearInOutPoints();
@@ -820,6 +826,40 @@ void MainComponent::scheduleConfigSave()
 {
     configDirty = true;
     configSaveCountdown = uiTimerHz / 2; // ~0.5 s debounce
+}
+
+void MainComponent::swapSoloAndMute()
+{
+    // Soloed tracks become muted and muted tracks become soloed, flipping between
+    // "hear only these" and "hear everything but these". Tracks with neither are left alone.
+    auto changed = false;
+
+    for (auto& row : rows)
+    {
+        auto& track = row->getTrack();
+
+        if (track.solo.load())
+        {
+            track.solo.store (false);
+            track.mute.store (true);
+            changed = true;
+        }
+        else if (track.mute.load())
+        {
+            track.mute.store (false);
+            track.solo.store (true);
+            changed = true;
+        }
+    }
+
+    if (! changed)
+        return;
+
+    for (auto& row : rows)
+        row->refreshControlsFromTrack();
+
+    updateAudibility();
+    scheduleConfigSave();
 }
 
 void MainComponent::updateAudibility()
