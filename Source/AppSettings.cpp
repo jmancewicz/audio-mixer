@@ -62,4 +62,20 @@ namespace AppSettings
         getProperties().setValue (rootDirectoriesKey, juce::JSON::toString (juce::var (items), true));
         saveIfNeeded();
     }
+
+    static const char* rootBrowseDepthKey = "rootBrowseDepth";
+    constexpr int defaultRootBrowseDepth = 2;
+    constexpr int maxRootBrowseDepth = 4;
+
+    int getRootBrowseDepth()
+    {
+        const auto stored = getProperties().getValue (rootBrowseDepthKey, juce::String (defaultRootBrowseDepth));
+        return juce::jlimit (0, maxRootBrowseDepth, stored.getIntValue());
+    }
+
+    void setRootBrowseDepth (int depth)
+    {
+        getProperties().setValue (rootBrowseDepthKey, juce::jlimit (0, maxRootBrowseDepth, depth));
+        saveIfNeeded();
+    }
 }

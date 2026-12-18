@@ -76,6 +76,7 @@ private:
     void showHelp();
     void showRootFoldersDialog();
     juce::PopupMenu buildBrowseRootsMenu();
+    bool addBrowseRootItems (juce::PopupMenu& menu, const juce::File& folder, int depth, int maxDepth, int& entryCount);
     juce::File defaultChooserLocation() const;
     void rememberDirectory (const juce::File& directory);
     void restoreLastDirectory();

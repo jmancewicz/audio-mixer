@@ -1017,10 +1017,9 @@ juce::File MainComponent::defaultChooserLocation() const
 
 juce::PopupMenu MainComponent::buildBrowseRootsMenu()
 {
-    // One submenu per saved root, listing its immediate subfolders (and Logic projects)
-    // that actually contain audio. Rebuilt each time the File menu opens.
-    constexpr int maxEntriesPerRoot = 300;
-
+    // One submenu per saved root. Eligible folders are found at the root itself and
+    // up to the saved search depth below it, nested so the menu follows the folders.
+    // Rebuilt each time the File menu opens.
     juce::PopupMenu menu;
     browseRootsMenuEntries.clear();
 
@@ -1033,6 +1032,7 @@ juce::PopupMenu MainComponent::buildBrowseRootsMenu()
     }
 
     const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getFullPathName();
+    const auto maxDepth = AppSettings::getRootBrowseDepth();
 
     for (const auto& rootPath : roots)
     {
@@ -1050,45 +1050,21 @@ juce::PopupMenu MainComponent::buildBrowseRootsMenu()
         }
         else
         {
-            auto children = root.findChildFiles (juce::File::findDirectories | juce::File::ignoreHiddenFiles,
-                                                 false);
-
-            struct ByName
-            {
-                static int compareElements (const juce::File& a, const juce::File& b)
-                {
-                    return a.getFileName().compareNatural (b.getFileName());
-                }
-            };
-
-            ByName comparator;
-            children.sort (comparator);
-
             auto count = 0;
 
-            for (const auto& child : children)
+            if (DirectoryLoader::isOpenableDirectory (root, formatManager)
+                && browseRootsMenuEntries.size() <= rootEntryEnd - rootEntryBase)
             {
-                if (count >= maxEntriesPerRoot
-                    || browseRootsMenuEntries.size() > rootEntryEnd - rootEntryBase)
-                    break;
-
-                if (! DirectoryLoader::isOpenableDirectory (child, formatManager))
-                    continue;
-
-                // Logic projects read cleaner without the ".logicx" suffix.
-                const auto displayName = DirectoryLoader::isLogicxPackage (child)
-                                             ? child.getFileNameWithoutExtension()
-                                             : child.getFileName();
-
                 rootMenu.addItem (rootEntryBase + browseRootsMenuEntries.size(),
-                                  displayName,
+                                  "Open this folder",
                                   true,
-                                  child == currentDirectory);
-                browseRootsMenuEntries.add (child);
-                ++count;
+                                  root == currentDirectory);
+                browseRootsMenuEntries.add (root);
             }
 
-            if (count == 0)
+            const auto found = addBrowseRootItems (rootMenu, root, 0, maxDepth, count);
+
+            if (! found && rootMenu.getNumItems() == 0)
                 rootMenu.addItem (-1, "No openable folders found", false);
         }
 
@@ -1098,13 +1074,100 @@ juce::PopupMenu MainComponent::buildBrowseRootsMenu()
     return menu;
 }
 
+bool MainComponent::addBrowseRootItems (juce::PopupMenu& menu, const juce::File& folder,
+                                        int depth, int maxDepth, int& entryCount)
+{
+    constexpr int maxEntriesPerRoot = 300;
+
+    if (depth >= maxDepth || entryCount >= maxEntriesPerRoot)
+        return false;
+
+    // Logic projects are leaves: their contents are the audio, not more projects.
+    if (DirectoryLoader::isLogicxPackage (folder))
+        return false;
+
+    auto children = folder.findChildFiles (juce::File::findDirectories | juce::File::ignoreHiddenFiles, false);
+
+    struct ByName
+    {
+        static int compareElements (const juce::File& a, const juce::File& b)
+        {
+            return a.getFileName().compareNatural (b.getFileName());
+        }
+    };
+
+    ByName comparator;
+    children.sort (comparator);
+
+    auto addedAny = false;
+
+    for (const auto& child : children)
+    {
+        if (entryCount >= maxEntriesPerRoot
+            || browseRootsMenuEntries.size() > rootEntryEnd - rootEntryBase)
+            break;
+
+        const auto openable = DirectoryLoader::isOpenableDirectory (child, formatManager);
+        const auto displayName = DirectoryLoader::isLogicxPackage (child)
+                                     ? child.getFileNameWithoutExtension()
+                                     : child.getFileName();
+
+        juce::PopupMenu childMenu;
+        auto childCount = entryCount;
+        const auto hasNested = addBrowseRootItems (childMenu, child, depth + 1, maxDepth, childCount);
+
+        if (hasNested)
+        {
+            if (openable && browseRootsMenuEntries.size() <= rootEntryEnd - rootEntryBase)
+            {
+                // The folder itself can be opened, and it also contains more folders.
+                juce::PopupMenu ordered;
+                ordered.addItem (rootEntryBase + browseRootsMenuEntries.size(),
+                                 "Open this folder", true, child == currentDirectory);
+                browseRootsMenuEntries.add (child);
+                ++childCount;
+
+                for (juce::PopupMenu::MenuItemIterator it (childMenu); it.next();)
+                    ordered.addItem (it.getItem());
+
+                menu.addSubMenu (displayName, ordered);
+            }
+            else
+            {
+                menu.addSubMenu (displayName, childMenu);
+            }
+
+            entryCount = childCount;
+            addedAny = true;
+        }
+        else if (openable)
+        {
+            menu.addItem (rootEntryBase + browseRootsMenuEntries.size(),
+                          displayName,
+                          true,
+                          child == currentDirectory);
+            browseRootsMenuEntries.add (child);
+            ++entryCount;
+            addedAny = true;
+        }
+    }
+
+    return addedAny;
+}
+
 void MainComponent::showRootFoldersDialog()
 {
-    auto* content = new RootFoldersComponent (AppSettings::getRootDirectories());
+    auto* content = new RootFoldersComponent (AppSettings::getRootDirectories(),
+                                               AppSettings::getRootBrowseDepth());
 
     content->onChanged = [] (const juce::StringArray& paths)
     {
         AppSettings::setRootDirectories (paths);
+    };
+
+    content->onDepthChanged = [] (int depth)
+    {
+        AppSettings::setRootBrowseDepth (depth);
     };
 
     juce::DialogWindow::LaunchOptions options;

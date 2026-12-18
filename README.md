@@ -87,11 +87,14 @@ Other controls:
 If your projects live under a few parent folders (for example `~/Music/Logic` or a drive of session folders), tell the app about them once and open projects from the menu instead of through the file browser.
 
 - **File > Root Folders...** opens a dialog for managing the list of root folders. **Add...** opens a folder browser (directories only, and you can pick several at once). Select a root and use **Remove** (or the Delete key), **Move Up** or **Move Down** to change the list and its order. Duplicates are ignored, and a root that no longer exists is shown in red as "(not found)". Changes are saved immediately.
-- **File > Browse Roots** has one submenu per saved root, in the order set in the dialog. Each submenu lists that root's immediate subfolders that can actually be opened, sorted by name. Choose one to load it. The folder that is currently open is checked. The list is rebuilt each time the File menu opens, so new folders show up without restarting.
+- **Depth** in that dialog is how many folder levels below each root Browse Roots searches. The default is 2, which covers a root arranged as artist, then album, then projects. The maximum is 4. A depth of 0 lists only the root folder itself. The value is saved with the other app-wide settings.
+- **File > Browse Roots** has one submenu per saved root, in the order set in the dialog. Each submenu follows the folders underneath that root, so an artist folder opens into its albums, and an album opens into its projects. Choose a project or folder to load it. If a folder can be opened and also contains more folders, its submenu starts with **Open this folder**. The folder that is currently open is checked. The list is rebuilt each time the File menu opens, so new folders show up without restarting.
 - **Which folders are listed**:
+  - The root itself, and folders down to the chosen depth, are candidates.
   - A regular folder is listed if it holds at least one audio file the app can read.
-  - A Logic Pro project (`.logicx`) is listed only if its `Media/Audio Files` folder contains at least one AIFF (`.aif` or `.aiff`), which is the only format the app loads from Logic projects. Projects with no AIFFs there are left out.
+  - A Logic Pro project (`.logicx`) is listed only if its `Media/Audio Files` folder contains at least one AIFF (`.aif` or `.aiff`), which is the only format the app loads from Logic projects. Projects with no AIFFs there are left out. A project is not searched further.
   - Logic projects appear without the `.logicx` suffix, so `Freight Train Shuffle Stems.logicx` reads as `Freight Train Shuffle Stems`. Choosing it still opens the full project.
+  - A folder that is not itself openable still appears as a submenu when something eligible is found underneath it. Folders with nothing eligible are left out.
   - Hidden folders are skipped, and each root shows at most 300 entries.
 - **File > Open Directory...** starts in your first saved root when no folder is open yet.
 
@@ -104,7 +107,7 @@ On startup the playhead is placed at the loop in-point if a loop was saved, othe
 ## Saved settings
 
 - `audio-mixer.json` is written inside the audio folder. It holds per-track volume, mute and solo, playback speed, loop points, play-start marker, timeline view, full-screen state, count-in beats and tempo. Folders without this file start from default settings.
-- App-wide settings (recent folders, root folders, preferred output device) live in `~/Library/Application Support/Audio Mixer`.
+- App-wide settings (recent folders, root folders, root search depth, preferred output device) live in `~/Library/Application Support/Audio Mixer`.
 
 ## Building
 

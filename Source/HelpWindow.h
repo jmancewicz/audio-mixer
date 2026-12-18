@@ -50,18 +50,23 @@ public:
                       { "Help", "Shows this window." } });
 
         addSection ("Root folders and Browse Roots",
-                    { { "File > Root Folders...", "Add the parent folders that hold your audio projects. Add... opens a "
+                    {                       { "File > Root Folders...", "Add the parent folders that hold your audio projects. Add... opens a "
                                                   "folder browser (directories only, several at once). Remove (or the "
                                                   "Delete key), Move Up and Move Down edit the list. Roots that no "
-                                                  "longer exist show in red. Changes are saved immediately." },
-                      { "File > Browse Roots", "One submenu per saved root, listing its subfolders that can be opened. "
-                                               "Choose one to load it. The list is rebuilt each time the menu opens." },
+                                                  "longer exist show in red. Depth is how many folder levels below each "
+                                                  "root to search (default 2, maximum 4; 0 is the root itself). "
+                                                  "Changes are saved immediately." },
+                      { "File > Browse Roots", "One submenu per saved root. The menu follows the folders underneath, so "
+                                               "artists open into albums and albums into projects. A folder that can be "
+                                               "opened and also holds more folders starts with Open this folder. "
+                                               "The list is rebuilt each time the menu opens." },
                       { "Regular folders", "Listed if they hold at least one readable audio file." },
                       { "Logic Pro projects", "Listed without the .logicx suffix, and only if Media/Audio Files "
                                               "contains at least one AIFF (.aif or .aiff). Projects without one are "
                                               "left out. Choosing one opens the full project." },
                       { "File > Open Directory...", "Starts in your first saved root when no folder is open." } },
-                    "Hidden folders are skipped, and each root lists at most 300 entries.");
+                    "Folders with nothing eligible underneath are left out. Hidden folders are skipped, "
+                    "and each root lists at most 300 entries.");
 
         addSection ("Count-in and the play-start marker",
                     {},

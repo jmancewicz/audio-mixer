@@ -15,4 +15,9 @@ namespace AppSettings
     /** User-chosen root folders that contain audio directories (ordered, no duplicates). */
     juce::StringArray getRootDirectories();
     void setRootDirectories (const juce::StringArray& paths);
+
+    /** How many folder levels below each root Browse Roots searches.
+        0 lists only the root itself; the default is 2 and the maximum is 4. */
+    int getRootBrowseDepth();
+    void setRootBrowseDepth (int depth);
 }
