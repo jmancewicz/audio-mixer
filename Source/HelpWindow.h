@@ -41,7 +41,7 @@ public:
                                              "Count and Tempo are greyed out. Saved with the folder." },
                       { "Count", "Count-in beats, 0 to 32." },
                       { "Tempo", "Count-in tempo in beats per minute, 1 to 720." },
-                      { "Speed", "Playback speed, 0.10 to 1.00, pitch preserved." } });
+                      { "Speed", "Playback speed, 10% to 100% in steps of 5%, pitch preserved." } });
 
         addSection ("Menus",
                     { { "File", "Open Directory..., Open Recent, Browse Roots, Root Folders..., Export Mix... "

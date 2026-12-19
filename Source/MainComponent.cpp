@@ -47,8 +47,7 @@ MainComponent::MainComponent()
     speedLabel.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (speedLabel);
 
-    speedSlider.setRange (0.1, 1.0, 0.01);
-    speedSlider.setValue (1.0, juce::dontSendNotification);
+    speedSlider.setRange (0.1, 1.0, 0.05);
     speedSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     speedSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 20);
     speedSlider.textFromValueFunction = [] (double value)
@@ -57,8 +56,12 @@ MainComponent::MainComponent()
     };
     speedSlider.valueFromTextFunction = [] (const juce::String& text)
     {
-        return juce::jlimit (0.1, 1.0, text.getDoubleValue() / 100.0);
+        const auto raw = juce::jlimit (0.1, 1.0, text.getDoubleValue() / 100.0);
+        return juce::jlimit (0.1, 1.0, std::round (raw / 0.05) * 0.05);
     };
+    // Set the value after the formatter so the first paint shows "100%", not "1".
+    speedSlider.setValue (1.0, juce::dontSendNotification);
+    speedSlider.updateText();
     speedSlider.setTooltip ("Playback speed");
     speedSlider.addListener (this);
     addAndMakeVisible (speedSlider);
@@ -595,8 +598,8 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
     {
         const auto config = MixerConfig::load (currentDirectory);
         applyConfigToTracks (config);
-        mixer.setSpeed (config.playbackSpeed);
         speedSlider.setValue (config.playbackSpeed, juce::dontSendNotification);
+        mixer.setSpeed (speedSlider.getValue());
         countInPanel.setCountInEnabled (config.countInEnabled);
         countInPanel.countSlider.setValue ((double) config.countIn, juce::dontSendNotification);
         countInPanel.tempoSlider.setValue ((double) config.tempo, juce::dontSendNotification);

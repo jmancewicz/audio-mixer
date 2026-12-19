@@ -11,7 +11,7 @@ Built with C++17 and [JUCE](https://juce.com).
 - **One row per track**: waveform, mute (`M`), solo (`S`) and volume box for each audio file, all sharing a single playhead so tracks stay in sync.
 - **Folders and Logic projects**: open any folder of audio, or a `.logicx` package (its `Media/Audio Files` AIFFs are used).
 - **Root folders and Browse Roots**: save the folders that hold your audio projects, then open any project from the File menu in two clicks.
-- **Slow-down practice**: playback speed from 0.10x to 1.00x with pitch preserved.
+- **Slow-down practice**: playback speed from 10% to 100% in steps of 5%, with pitch preserved.
 - **Loop region**: drag on a waveform to set in/out points; playback loops between them.
 - **Play-start marker**: a green marker that "go to start" jumps to, and that the count-in leads into. Faded green lines to the left of the marker show the count-in beats.
 - **Count-in**: a box you can switch on or off, with a configurable number of beats (0 to 32) at a tempo of 1 to 720 BPM, with a flashing LED and a beep. The track plays during the count-in, starting far enough before the play-start marker that the marker lands on beat count + 1, so a pickup before the first beat is heard.
@@ -73,7 +73,7 @@ Other controls:
 | Count-in checkbox | Turns the count-in (sound and LED) on or off; the LED, Count and Tempo are greyed out while it is off. Saved with the folder. |
 | Count `-` / `+` or typed value | Count-in beats, 0 to 32 |
 | Tempo `-` / `+` or typed value | Count-in tempo in BPM, 1 to 720 |
-| Speed slider or typed value | Playback speed, 0.10 to 1.00 |
+| Speed slider or typed value | Playback speed, 10% to 100% in steps of 5% |
 
 ## Menus
 
