@@ -152,6 +152,7 @@ private:
     juce::int64 clampToTimeline (juce::int64 position) const;
     void resetStretcherToPlayhead();
     void renderCountIn (float* const* outputChannelData, int numOutputChannels, int numSamples);
+    void renderCountInLeadIn (float* const* outputChannelData, int numOutputChannels, int numSamples);
     void finishCountInAndStartAudio (float* const* outputChannelData,
                                      int numOutputChannels,
                                      int destOffset,
@@ -187,6 +188,8 @@ private:
     std::atomic<double> countInSamplesPerBeat { 0.0 };
     std::atomic<double> countInPosition { 0.0 };
     std::atomic<juce::int64> countInSongStart { 0 };
+    /** Song samples covered by the whole count-in, at the project sample rate. */
+    std::atomic<double> countInLeadInSamples { 0.0 };
     std::atomic<int> countInBeepSamplesRemaining { 0 };
     std::atomic<double> countInBeepPhase { 0.0 };
 

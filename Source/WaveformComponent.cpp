@@ -12,6 +12,7 @@ namespace
     const auto selectionFillColour = juce::Colour (0x33ffd479);
     const auto selectionEdgeColour = juce::Colour (0xffffd479);
     const auto playStartColour = juce::Colour (0xff6dff9a);
+    const auto beatLineColour = juce::Colour (0x556dff9a);
     const auto playheadColour = juce::Colour (0xffff4d4d);
 
     constexpr float dragThresholdPixels = 3.0f;
@@ -118,16 +119,25 @@ void WaveformComponent::setPlayStartSample (juce::int64 samplePosition)
     if (playStartSample == samplePosition)
         return;
 
-    const auto previousX = playStartX;
     playStartSample = samplePosition;
     playStartX = sampleToX (samplePosition);
+    // The beat grid is anchored to the marker, so the whole waveform needs a redraw.
+    repaint();
+}
 
-    if ((previousX < 0.0f && playStartX < 0.0f) || (previousX > (float) getWidth() && playStartX > (float) getWidth()))
+void WaveformComponent::setBeatGrid (int countInBeats, int tempoBpm, double sampleRate)
+{
+    const auto beats = juce::jmax (0, countInBeats);
+    const auto tempo = juce::jlimit (1, 720, tempoBpm);
+    const auto rate = sampleRate > 0.0 ? sampleRate : 48000.0;
+
+    if (beatCount == beats && beatTempo == tempo && juce::exactlyEqual (beatSampleRate, rate))
         return;
 
-    const auto from = (int) std::floor (juce::jmin (previousX, playStartX)) - 2;
-    const auto to = (int) std::ceil (juce::jmax (previousX, playStartX)) + 2;
-    repaint (from, 0, to - from, getHeight());
+    beatCount = beats;
+    beatTempo = tempo;
+    beatSampleRate = rate;
+    repaint();
 }
 
 //==============================================================================
@@ -218,6 +228,27 @@ void WaveformComponent::paint (juce::Graphics& g)
 
     const auto height = (float) getHeight();
     const auto width = (float) getWidth();
+
+    // Faded lines for the count-in beats only, to the left of the start marker.
+    const auto samplesPerBeat = beatSampleRate * 60.0 / (double) juce::jmax (1, beatTempo);
+
+    if (beatCount > 0 && samplesPerBeat > 0.0 && viewLength > 0)
+    {
+        g.setColour (beatLineColour);
+
+        for (int beat = 1; beat <= beatCount; ++beat)
+        {
+            const auto sample = (juce::int64) std::llround ((double) playStartSample - (double) beat * samplesPerBeat);
+
+            if (sample < 0 || sample >= playStartSample)
+                continue;
+
+            const auto x = sampleToX (sample);
+
+            if (x >= 0.0f && x <= width)
+                g.fillRect (x, 0.0f, 1.0f, height);
+        }
+    }
 
     if (selectionActive)
     {

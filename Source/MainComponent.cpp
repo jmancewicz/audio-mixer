@@ -38,6 +38,7 @@ MainComponent::MainComponent()
     countInPanel.onEnabledChanged = [this]
     {
         syncCountInSettingsToEngine();
+        applyBeatGridToRows();
         scheduleConfigSave();
     };
     addAndMakeVisible (countInPanel);
@@ -440,6 +441,7 @@ void MainComponent::sliderValueChanged (juce::Slider* slider)
     else if (slider == &countInPanel.countSlider || slider == &countInPanel.tempoSlider)
     {
         syncCountInSettingsToEngine();
+        applyBeatGridToRows();
         scheduleConfigSave();
     }
 }
@@ -717,6 +719,9 @@ void MainComponent::rebuildTrackUI()
 
         row->getWaveform().setViewRange (viewStart, viewLength);
         row->getWaveform().setPlayStartSample (playStartSample);
+        row->getWaveform().setBeatGrid (effectiveCountInBeats(),
+                                        juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue())),
+                                        mixer.getProjectSampleRate());
 
         trackList.addAndMakeVisible (*row);
         rows.push_back (std::move (row));
@@ -1347,6 +1352,16 @@ void MainComponent::applyPlayStartToRows()
 {
     for (auto& row : rows)
         row->getWaveform().setPlayStartSample (playStartSample);
+}
+
+void MainComponent::applyBeatGridToRows()
+{
+    const auto beats = effectiveCountInBeats();
+    const auto tempo = juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue()));
+    const auto rate = mixer.getProjectSampleRate();
+
+    for (auto& row : rows)
+        row->getWaveform().setBeatGrid (beats, tempo, rate);
 }
 
 bool MainComponent::isPlayheadAtPlayStart() const

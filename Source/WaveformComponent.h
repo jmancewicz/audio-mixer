@@ -25,6 +25,10 @@ public:
     void setSelection (bool hasSelection, juce::int64 start, juce::int64 end);
     void setPlayStartSample (juce::int64 samplePosition);
 
+    /** Count-in beats drawn to the left of the play-start marker. Tempo is in BPM.
+        A beat count of 0 draws nothing. */
+    void setBeatGrid (int countInBeats, int tempoBpm, double sampleRate);
+
     /** Called for a click with no drag (no shift). */
     std::function<void (juce::int64)> onSeek;
     /** Shift-click/drag: set the normal-play start point. */
@@ -67,6 +71,10 @@ private:
 
     juce::int64 playStartSample = 0;
     float playStartX = 0.0f;
+
+    int beatCount = 0;
+    int beatTempo = 120;
+    double beatSampleRate = 48000.0;
 
     bool selectionActive = false;
     juce::int64 selectionStart = 0, selectionEnd = 0;

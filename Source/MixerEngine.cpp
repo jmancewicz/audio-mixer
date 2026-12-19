@@ -187,7 +187,15 @@ void MixerEngine::startWithCountIn (int counts, int tempoBpm, juce::int64 songSt
     countInBeepSamplesRemaining.store (0);
     countInBeepPhase.store (0.0);
 
-    playhead.store ((double) countInSongStart.load());
+    // Start early by the length of the count-in, so a pickup before the marker
+    // is heard and the marker itself lands when the count finishes.
+    const auto songRate = projectSampleRate > 0.0 ? projectSampleRate : rate;
+    const auto leadIn = (double) clampedCounts * songRate * 60.0 / (double) clampedTempo;
+    countInLeadInSamples.store (leadIn);
+
+    // The playhead follows the count-in clock. It may start before sample 0;
+    // audio is silent until the lead-in reaches the start of the file.
+    playhead.store ((double) countInSongStart.load() - leadIn);
     stretcherNeedsReset.store (true);
     playing.store (true);
 }
@@ -435,6 +443,16 @@ void MixerEngine::renderCountIn (float* const* outputChannelData, int numOutputC
             : juce::jmax (1, (int) std::ceil (countInEnd - position));
         const auto chunk = juce::jmin (numSamples - rendered, samplesUntilNextBeat);
 
+        // Play the track under this slice of the count-in, then add the beep.
+        // Nothing is played before sample 0 or on/after the start marker.
+        float* offsetChannels[8] {};
+        const auto channelsToWrite = juce::jmin (numOutputChannels, 8);
+
+        for (int ch = 0; ch < channelsToWrite; ++ch)
+            offsetChannels[ch] = outputChannelData[ch] != nullptr ? outputChannelData[ch] + rendered : nullptr;
+
+        renderCountInLeadIn (offsetChannels, channelsToWrite, chunk);
+
         for (int i = 0; i < chunk; ++i)
         {
             auto sample = 0.0f;
@@ -453,7 +471,7 @@ void MixerEngine::renderCountIn (float* const* outputChannelData, int numOutputC
 
             for (int channel = 0; channel < numOutputChannels; ++channel)
                 if (outputChannelData[channel] != nullptr)
-                    outputChannelData[channel][rendered + i] = sample;
+                    outputChannelData[channel][rendered + i] += sample;
         }
 
         position += (double) chunk;
@@ -466,6 +484,54 @@ void MixerEngine::renderCountIn (float* const* outputChannelData, int numOutputC
     countInBeepPhase.store (beepPhase);
 }
 
+void MixerEngine::renderCountInLeadIn (float* const* outputChannelData, int numOutputChannels, int numSamples)
+{
+    if (numSamples <= 0)
+        return;
+
+    const auto marker = (double) countInSongStart.load();
+    const auto leadIn = countInLeadInSamples.load();
+    const auto speedNow = juce::jlimit (0.1, 1.0, speed.load());
+    const auto songAtChunkStart = marker - leadIn + countInPosition.load() * speedNow;
+
+    // Still before the file: stay silent. The count-in clock keeps moving.
+    if (songAtChunkStart + (double) numSamples * speedNow <= 0.0)
+    {
+        playhead.store (songAtChunkStart + (double) numSamples * speedNow);
+        return;
+    }
+
+    auto offset = 0;
+
+    if (songAtChunkStart < 0.0)
+    {
+        offset = juce::jlimit (0, numSamples, (int) std::ceil (-songAtChunkStart / speedNow));
+        playhead.store (0.0);
+        stretcherNeedsReset.store (true);
+    }
+    else
+    {
+        playhead.store (songAtChunkStart);
+    }
+
+    const auto playable = numSamples - offset;
+
+    if (playable <= 0)
+        return;
+
+    float* offsetChannels[8] {};
+    const auto channelsToWrite = juce::jmin (numOutputChannels, 8);
+
+    for (int ch = 0; ch < channelsToWrite; ++ch)
+        offsetChannels[ch] = outputChannelData[ch] != nullptr ? outputChannelData[ch] + offset : nullptr;
+
+    renderPlayback (offsetChannels, channelsToWrite, playable);
+
+    // Never let the lead-in run onto or past the start marker.
+    if (playhead.load() > marker)
+        playhead.store (marker);
+}
+
 void MixerEngine::finishCountInAndStartAudio (float* const* outputChannelData,
                                               int numOutputChannels,
                                               int destOffset,
@@ -474,6 +540,8 @@ void MixerEngine::finishCountInAndStartAudio (float* const* outputChannelData,
     countInActive.store (false);
     countInBeepSamplesRemaining.store (0);
 
+    // The count-in ends on the start marker. Snap there so rounding cannot
+    // leave the downbeat slightly early or late.
     playhead.store ((double) countInSongStart.load());
     stretcherNeedsReset.store (true);
 
@@ -523,8 +591,12 @@ void MixerEngine::audioDeviceIOCallbackWithContext (const float* const*,
 
 void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutputChannels, int numSamples)
 {
-    const auto from = (double) getRangeStart();
-    const auto to = (double) getRangeEnd();
+    // During the count-in the playhead is before the marker, which may be
+    // outside a loop, so play straight through the timeline and do not wrap.
+    const auto countingIn = countInActive.load();
+    const auto from = countingIn ? 0.0 : (double) getRangeStart();
+    // Lead-in audio stops at the start marker, so the count-in stays to its left.
+    const auto to = countingIn ? (double) countInSongStart.load() : (double) getRangeEnd();
 
     if (to <= from)
         return;
@@ -532,7 +604,7 @@ void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutput
     const auto ratio = speed.load();
     auto position = playhead.load();
 
-    if (position < from || position >= to)
+    if (! countingIn && (position < from || position >= to))
     {
         position = from;
         playhead.store (position);
@@ -554,6 +626,12 @@ void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutput
 
             if (sourceSamplesLeft <= 0.0)
             {
+                if (countingIn)
+                {
+                    playhead.store (to);
+                    return;
+                }
+
                 if (looping.load())
                 {
                     position = from;
@@ -609,7 +687,7 @@ void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutput
     const auto rangeStartSample = (juce::int64) from;
     const auto rangeEndSample = (juce::int64) to;
     const auto rangeLength = juce::jmax<juce::int64> (1, rangeEndSample - rangeStartSample);
-    const auto shouldLoop = looping.load();
+    const auto shouldLoop = looping.load() && ! countingIn;
 
     stretcher.process (
         [this, rangeStartSample, rangeEndSample, rangeLength, shouldLoop] (float* const* destination,
@@ -670,7 +748,11 @@ void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutput
 
     if (position >= to)
     {
-        if (looping.load())
+        if (countingIn)
+        {
+            playhead.store (to);
+        }
+        else if (looping.load())
         {
             // Keep looping: wrap and refresh stretcher state at the in point.
             const auto overshoot = position - to;

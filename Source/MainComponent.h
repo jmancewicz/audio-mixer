@@ -84,6 +84,7 @@ private:
     void setRangeFromWaveform (juce::int64 start, juce::int64 end);
     void setPlayStartFromWaveform (juce::int64 sample);
     void applyPlayStartToRows();
+    void applyBeatGridToRows();
     bool isPlayheadAtPlayStart() const;
     void seekToInitialPlayhead();
     void syncCountInSettingsToEngine();

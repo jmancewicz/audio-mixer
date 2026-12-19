@@ -13,8 +13,8 @@ Built with C++17 and [JUCE](https://juce.com).
 - **Root folders and Browse Roots**: save the folders that hold your audio projects, then open any project from the File menu in two clicks.
 - **Slow-down practice**: playback speed from 0.10x to 1.00x with pitch preserved.
 - **Loop region**: drag on a waveform to set in/out points; playback loops between them.
-- **Play-start marker**: a green marker that "go to start" jumps to, and that the count-in leads into.
-- **Count-in**: a box you can switch on or off, with a configurable number of beats (0 to 32) at a tempo of 1 to 720 BPM, with a flashing LED and a beep. The song starts on beat count + 1.
+- **Play-start marker**: a green marker that "go to start" jumps to, and that the count-in leads into. Faded green lines to the left of the marker show the count-in beats.
+- **Count-in**: a box you can switch on or off, with a configurable number of beats (0 to 32) at a tempo of 1 to 720 BPM, with a flashing LED and a beep. The track plays during the count-in, starting far enough before the play-start marker that the marker lands on beat count + 1, so a pickup before the first beat is heard.
 - **Zoom and pan** the shared timeline.
 - **Export Mix**: renders the current mix (respecting mute, solo and volume, over the loop region if one is set) to a WAV file.
 - **Output device selection** from the Audio menu, with automatic reconnect after sleep/wake and when the system default output changes.
@@ -39,7 +39,7 @@ Built with C++17 and [JUCE](https://juce.com).
 | Key | Action |
 | --- | --- |
 | `Space` | Play / pause |
-| `Return` | Go to the play-start marker. If audio is already playing and the count-in is on, the count-in plays first, then the audio starts. |
+| `Return` | Go to the play-start marker. If audio is already playing and the count-in is on, the count-in plays, with the track audio underneath, and the marker is reached when the count finishes. |
 | `C` | Clear the loop in/out points |
 | `T` | Swap solo and mute: every soloed track becomes muted and every muted track becomes soloed. Tracks with neither are left alone, and nothing happens if no track is soloed or muted. Handy for flipping between hearing only one instrument and hearing everything except it. |
 | `F` | Toggle full screen |
@@ -100,7 +100,7 @@ If your projects live under a few parent folders (for example `~/Music/Logic` or
 
 ## Count-in and the play-start marker
 
-The count-in plays only when playback begins with the playhead sitting on the play-start marker (or when you press `Return` during playback). Starting play from anywhere else just plays. When the song reaches the end and no loop is set, it restarts from the play-start marker, including the count-in. With a loop set, playback loops as usual.
+The count-in plays only when playback begins with the playhead sitting on the play-start marker (or when you press `Return` during playback). The track audio plays during those beats, from far enough before the marker that the marker is reached on the beat after the last count. That way a pickup before the first beat is heard in time. The count-in stays entirely before the start marker. If the count-in begins before the start of the audio, that part stays silent until the audio is reached. Starting play from anywhere else just plays. When the song reaches the end and no loop is set, it restarts from the play-start marker, including the count-in. With a loop set, playback loops as usual.
 
 On startup the playhead is placed at the loop in-point if a loop was saved, otherwise at the play-start marker.
 

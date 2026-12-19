@@ -11,7 +11,8 @@ public:
         addSection ("Keyboard",
                     { { "Space", "Play / pause." },
                       { "Return", "Go to the play-start marker. If audio is already playing and the count-in is on, "
-                                  "the count-in plays first, then the audio starts." },
+                                  "the count-in plays with the track audio underneath, and the marker is reached "
+                                  "when the count finishes." },
                       { "C", "Clear the loop in/out points." },
                       { "T", "Swap solo and mute: soloed tracks become muted and muted tracks become soloed. "
                              "Tracks with neither are left alone. Flip between hearing only one instrument and "
@@ -71,11 +72,15 @@ public:
         addSection ("Count-in and the play-start marker",
                     {},
                     "The count-in plays only when playback begins with the playhead on the play-start marker, "
-                    "or when you press Return during playback. Starting from anywhere else just plays. "
+                    "or when you press Return during playback. The track plays during the count-in, starting "
+                    "early enough that the marker lands on the beat after the last count, so a pickup before "
+                    "the first beat is heard. The count-in stays before the marker. If it begins before the "
+                    "start of the audio, that part is silent until the audio is reached. "
+                    "Starting from anywhere else just plays. "
                     "When the song reaches the end and no loop is set, it restarts from the play-start marker, "
                     "including the count-in. With a loop set, playback loops as usual. "
                     "On startup the playhead is placed at the loop in point if a loop was saved, otherwise at "
-                    "the play-start marker.");
+                    "the play-start marker. Faded green lines to the left of the marker show the count-in beats.");
 
         addSection ("Saved settings",
                     {},
