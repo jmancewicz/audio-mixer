@@ -203,7 +203,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juc
         menu.addSubMenu ("Browse Roots", buildBrowseRootsMenu());
         menu.addItem (rootFoldersCmd, "Root Folders...");
         menu.addSeparator();
-        menu.addItem (exportMixCmd, "Export Mix...", currentDirectory.isDirectory() && mixer.getNumTracks() > 0);
+        menu.addItem (exportMixCmd, "Export...", currentDirectory.isDirectory() && mixer.getNumTracks() > 0);
     }
     else if (topLevelMenuIndex == 1)
     {
@@ -1203,14 +1203,13 @@ void MainComponent::exportMixFile()
     if (mixer.getNumTracks() <= 0 || ! currentDirectory.isDirectory())
         return;
 
-    const auto start = mixer.getRangeStart();
-    const auto end = mixer.getRangeEnd();
-    const auto length = end - start;
-
-    if (length <= 0)
+    if (mixer.getTotalLengthSamples() <= 0)
         return;
 
-    fileChooser = std::make_unique<juce::FileChooser> ("Export mix",
+    const auto countInBeats = effectiveCountInBeats();
+    const auto tempo = juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue()));
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Export",
                                                        currentDirectory.getChildFile ("mix.wav"),
                                                        "*.wav");
 
@@ -1218,7 +1217,7 @@ void MainComponent::exportMixFile()
                          | juce::FileBrowserComponent::canSelectFiles
                          | juce::FileBrowserComponent::warnAboutOverwriting;
 
-    fileChooser->launchAsync (flags, [this, start, length] (const juce::FileChooser& chooser)
+    fileChooser->launchAsync (flags, [this, countInBeats, tempo] (const juce::FileChooser& chooser)
     {
         auto file = chooser.getResult();
 
@@ -1232,8 +1231,16 @@ void MainComponent::exportMixFile()
         mixer.stop();
         endPlaybackFollow();
 
-        juce::AudioBuffer<float> mix (2, (int) length);
-        mixer.renderRangeOffline (mix, start, length);
+        juce::AudioBuffer<float> mix;
+        const auto sampleRate = mixer.renderExportOffline (mix, countInBeats, tempo);
+
+        if (mix.getNumSamples() <= 0)
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                    "Export failed",
+                                                    "There is no audio to export.");
+            return;
+        }
 
         juce::WavAudioFormat wav;
         std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
@@ -1245,9 +1252,6 @@ void MainComponent::exportMixFile()
                                                     "Could not write " + file.getFullPathName());
             return;
         }
-
-        const auto sampleRate = mixer.getProjectSampleRate() > 0.0 ? mixer.getProjectSampleRate()
-                                                                   : 48000.0;
 
         const auto options = juce::AudioFormatWriterOptions()
                                  .withSampleRate (sampleRate)

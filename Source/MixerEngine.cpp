@@ -345,6 +345,115 @@ void MixerEngine::readMixedSource (float* const* destination,
     addTracksInto (destination, numChannels, 0, numSourceSamples, (double) startSample, 1.0);
 }
 
+double MixerEngine::renderExportOffline (juce::AudioBuffer<float>& destination,
+                                          int countInBeats,
+                                          int tempoBpm)
+{
+    const juce::SpinLock::ScopedLockType lock (trackLock);
+
+    const auto sampleRate = projectSampleRate > 0.0 ? projectSampleRate : 48000.0;
+    const auto savedPlayhead = playhead.load();
+    const auto savedPlaying = playing.load();
+    const auto savedCountIn = countInActive.load();
+    const auto savedCountInBeats = this->countInBeats.load();
+    const auto savedLooping = looping.load();
+    const auto savedNextBeat = countInNextBeat.load();
+    const auto savedSamplesPerBeat = countInSamplesPerBeat.load();
+    const auto savedCountPosition = countInPosition.load();
+    const auto savedSongStart = countInSongStart.load();
+    const auto savedLeadIn = countInLeadInSamples.load();
+    const auto savedBeepRemaining = countInBeepSamplesRemaining.load();
+    const auto savedBeepPhase = countInBeepPhase.load();
+    const auto beatCallback = std::move (onCountInBeat);
+    onCountInBeat = nullptr;
+
+    const auto restore = [&]
+    {
+        playhead.store (savedPlayhead);
+        playing.store (savedPlaying);
+        countInActive.store (savedCountIn);
+        this->countInBeats.store (savedCountInBeats);
+        looping.store (savedLooping);
+        exporting.store (false);
+        countInNextBeat.store (savedNextBeat);
+        countInSamplesPerBeat.store (savedSamplesPerBeat);
+        countInPosition.store (savedCountPosition);
+        countInSongStart.store (savedSongStart);
+        countInLeadInSamples.store (savedLeadIn);
+        countInBeepSamplesRemaining.store (savedBeepRemaining);
+        countInBeepPhase.store (savedBeepPhase);
+        stretcherNeedsReset.store (true);
+        onCountInBeat = beatCallback;
+    };
+
+    const auto speedNow = juce::jlimit (0.1, 1.0, speed.load());
+    const auto looped = hasRange();
+    const auto endSample = looped ? (double) getRangeEnd() : (double) totalLength.load();
+
+    juce::int64 countInOutput = 0;
+    double startSample = looped ? (double) getRangeStart() : (double) playStartSample.load();
+
+    if (! looped && countInBeats > 0)
+    {
+        const auto tempo = juce::jlimit (1, 720, tempoBpm);
+        countInActive.store (true);
+        this->countInBeats.store (countInBeats);
+        countInNextBeat.store (0);
+        countInSamplesPerBeat.store (sampleRate * 60.0 / (double) tempo / speedNow);
+        countInPosition.store (0.0);
+        countInSongStart.store (clampToTimeline (playStartSample.load()));
+        countInBeepSamplesRemaining.store (0);
+        countInBeepPhase.store (0.0);
+
+        const auto leadIn = (double) countInBeats * sampleRate * 60.0 / (double) tempo;
+        countInLeadInSamples.store (leadIn);
+        playhead.store ((double) countInSongStart.load() - leadIn);
+
+        countInOutput = (juce::int64) std::llround (countInSamplesPerBeat.load() * (double) countInBeats);
+        startSample = (double) countInSongStart.load();
+    }
+    else
+    {
+        countInActive.store (false);
+        playhead.store (startSample);
+    }
+
+    if (startSample < 0.0)
+        startSample = 0.0;
+
+    const auto bodySource = juce::jmax (0.0, endSample - startSample);
+    const auto bodyOutput = (juce::int64) std::ceil (bodySource / speedNow);
+    const auto totalOutput = countInOutput + bodyOutput;
+
+    destination.setSize (2, (int) juce::jmax<juce::int64> (0, totalOutput), false, false, true);
+    destination.clear();
+
+    playing.store (true);
+    looping.store (false);
+    exporting.store (true);
+    stretcherNeedsReset.store (true);
+
+    constexpr int block = 1024;
+    juce::int64 written = 0;
+
+    while (written < totalOutput)
+    {
+        const auto chunk = (int) juce::jmin<juce::int64> (block, totalOutput - written);
+        float* channels[2] = { destination.getWritePointer (0) + written,
+                               destination.getWritePointer (1) + written };
+
+        if (countInActive.load())
+            renderCountIn (channels, 2, chunk);
+        else
+            renderPlayback (channels, 2, chunk);
+
+        written += chunk;
+    }
+
+    restore();
+    return sampleRate;
+}
+
 void MixerEngine::renderRangeOffline (juce::AudioBuffer<float>& destination,
                                       juce::int64 startSample,
                                       juce::int64 numSamples) const
@@ -638,6 +747,12 @@ void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutput
                     continue;
                 }
 
+                if (exporting.load())
+                {
+                    playhead.store (to);
+                    return;
+                }
+
                 // No loop region: wrap from the play-start marker, with count-in.
                 playhead.store (to);
                 restartFromPlayStartWithCountIn();
@@ -759,6 +874,10 @@ void MixerEngine::renderPlayback (float* const* outputChannelData, int numOutput
             position = from + std::fmod (overshoot, to - from);
             playhead.store (position);
             stretcher.reset (position);
+        }
+        else if (exporting.load())
+        {
+            playhead.store (to);
         }
         else
         {

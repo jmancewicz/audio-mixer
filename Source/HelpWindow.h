@@ -44,8 +44,10 @@ public:
                       { "Speed", "Playback speed, 10% to 100% in steps of 5%, pitch preserved." } });
 
         addSection ("Menus",
-                    { { "File", "Open Directory..., Open Recent, Browse Roots, Root Folders..., Export Mix... "
-                                "(renders the loop region, or the whole song if no loop is set, to a WAV file)." },
+                    { { "File", "Open Directory..., Open Recent, Browse Roots, Root Folders..., Export... "
+                                "(writes the current mix from start to end as a WAV file. With loop in and out "
+                                "points it exports that range. Otherwise it starts at the play-start marker and "
+                                "includes the count-in when that is on)." },
                       { "View", "Full Screen." },
                       { "Audio", "Choose the output device. System Default follows whatever macOS is using." },
                       { "Help", "Shows this window." } });

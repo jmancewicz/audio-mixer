@@ -120,6 +120,17 @@ public:
                              juce::int64 startSample,
                              juce::int64 numSamples) const;
 
+    /** Renders what playback produces from the start of the current state to the end.
+        With loop in/out points, that is the range between them.
+        Otherwise it runs from the play-start marker to the end, preceded by the
+        count-in (including pickup audio) when count-in is enabled.
+        Playback speed, mute, solo and volume are applied.
+        Call with playback stopped. Returns the sample rate of the rendered audio.
+    */
+    double renderExportOffline (juce::AudioBuffer<float>& destination,
+                                int countInBeats,
+                                int tempoBpm);
+
     //==============================================================================
     void audioDeviceAboutToStart (juce::AudioIODevice*) override;
     void audioDeviceStopped() override;
@@ -192,6 +203,9 @@ private:
     std::atomic<double> countInLeadInSamples { 0.0 };
     std::atomic<int> countInBeepSamplesRemaining { 0 };
     std::atomic<double> countInBeepPhase { 0.0 };
+
+    /** While exporting, reaching the end must not loop or start another count-in. */
+    std::atomic<bool> exporting { false };
 
     std::atomic<int> configuredCountIn { 0 };
     std::atomic<int> configuredTempo { 120 };

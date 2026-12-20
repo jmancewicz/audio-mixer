@@ -16,7 +16,7 @@ Built with C++17 and [JUCE](https://juce.com).
 - **Play-start marker**: a green marker that "go to start" jumps to, and that the count-in leads into. Faded green lines to the left of the marker show the count-in beats.
 - **Count-in**: a box you can switch on or off, with a configurable number of beats (0 to 32) at a tempo of 1 to 720 BPM, with a flashing LED and a beep. The track plays during the count-in, starting far enough before the play-start marker that the marker lands on beat count + 1, so a pickup before the first beat is heard.
 - **Zoom and pan** the shared timeline.
-- **Export Mix**: renders the current mix (respecting mute, solo and volume, over the loop region if one is set) to a WAV file.
+- **Export**: writes the current mix as playback would sound, from start to end, to a WAV file. With loop in and out points, it exports the range between them. Otherwise it runs from the play-start marker to the end, and includes the count-in, with any pickup, when count-in is on. Mute, solo, volume and playback speed are applied.
 - **Output device selection** from the Audio menu, with automatic reconnect after sleep/wake and when the system default output changes.
 - **Per-folder memory**: mix, loop, play-start, zoom, count-in and tempo are saved with the audio.
 
@@ -77,7 +77,7 @@ Other controls:
 
 ## Menus
 
-- **File**: Open Directory..., Open Recent, Browse Roots, Root Folders..., Export Mix...
+- **File**: Open Directory..., Open Recent, Browse Roots, Root Folders..., Export...
 - **View**: Full Screen
 - **Audio**: System Default, plus every available output device. The choice is remembered; "System Default" follows whatever macOS is using.
 - **Help**: Audio Mixer Help opens a window with the key, mouse and control reference.
