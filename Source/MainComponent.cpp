@@ -1063,8 +1063,10 @@ juce::PopupMenu MainComponent::buildBrowseRootsMenu()
             if (DirectoryLoader::isOpenableDirectory (root, formatManager)
                 && browseRootsMenuEntries.size() <= rootEntryEnd - rootEntryBase)
             {
+                const auto fileCount = DirectoryLoader::findAudioFiles (root, formatManager).size();
+
                 rootMenu.addItem (rootEntryBase + browseRootsMenuEntries.size(),
-                                  "Open this folder",
+                                  "Open this folder (" + juce::String (fileCount) + ")",
                                   true,
                                   root == currentDirectory);
                 browseRootsMenuEntries.add (root);
@@ -1130,8 +1132,11 @@ bool MainComponent::addBrowseRootItems (juce::PopupMenu& menu, const juce::File&
             {
                 // The folder itself can be opened, and it also contains more folders.
                 juce::PopupMenu ordered;
+                const auto fileCount = DirectoryLoader::findAudioFiles (child, formatManager).size();
+
                 ordered.addItem (rootEntryBase + browseRootsMenuEntries.size(),
-                                 "Open this folder", true, child == currentDirectory);
+                                 "Open this folder (" + juce::String (fileCount) + ")",
+                                 true, child == currentDirectory);
                 browseRootsMenuEntries.add (child);
                 ++childCount;
 
@@ -1150,8 +1155,10 @@ bool MainComponent::addBrowseRootItems (juce::PopupMenu& menu, const juce::File&
         }
         else if (openable)
         {
+            const auto fileCount = DirectoryLoader::findAudioFiles (child, formatManager).size();
+
             menu.addItem (rootEntryBase + browseRootsMenuEntries.size(),
-                          displayName,
+                          displayName + " (" + juce::String (fileCount) + ")",
                           true,
                           child == currentDirectory);
             browseRootsMenuEntries.add (child);

@@ -94,6 +94,7 @@ If your projects live under a few parent folders (for example `~/Music/Logic` or
   - A regular folder is listed if it holds at least one audio file the app can read.
   - A Logic Pro project (`.logicx`) is listed only if its `Media/Audio Files` folder contains at least one AIFF (`.aif` or `.aiff`), which is the only format the app loads from Logic projects. Projects with no AIFFs there are left out. A project is not searched further.
   - Logic projects appear without the `.logicx` suffix, so `Freight Train Shuffle Stems.logicx` reads as `Freight Train Shuffle Stems`. Choosing it still opens the full project.
+  - Each project that can be opened shows, in parentheses, how many audio files would be loaded. Files that loading skips are not counted: duplicate basenames keep one file, and a full-track bounce is left out. For example, `Freight Train Shuffle Stems (5)`. The same count appears on **Open this folder**.
   - A folder that is not itself openable still appears as a submenu when something eligible is found underneath it. Folders with nothing eligible are left out.
   - Hidden folders are skipped, and each root shows at most 300 entries.
 - **File > Open Directory...** starts in your first saved root when no folder is open yet.

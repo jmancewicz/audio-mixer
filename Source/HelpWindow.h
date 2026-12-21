@@ -66,7 +66,9 @@ public:
                       { "Regular folders", "Listed if they hold at least one readable audio file." },
                       { "Logic Pro projects", "Listed without the .logicx suffix, and only if Media/Audio Files "
                                               "contains at least one AIFF (.aif or .aiff). Projects without one are "
-                                              "left out. Choosing one opens the full project." },
+                                              "left out. Choosing one opens the full project. Each project shows, "
+                                              "in parentheses, how many audio files would be loaded, leaving out "
+                                              "files that loading skips." },
                       { "File > Open Directory...", "Starts in your first saved root when no folder is open." } },
                     "Folders with nothing eligible underneath are left out. Hidden folders are skipped, "
                     "and each root lists at most 300 entries.");
