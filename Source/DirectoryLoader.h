@@ -22,14 +22,14 @@ public:
     const juce::StringArray& getErrors() const noexcept { return errors; }
 
     /** Audio files for a directory, sorted by name. Not recursive.
-        Logic Pro packages (*.logicx) use Media/Audio Files and AIFF only.
+        Logic Pro packages (*.logicx) use Media/Audio Files, AIFF and MP3 only.
         Same basename with different extensions keeps one file (AIFF > OGG > WAV).
     */
     static juce::Array<juce::File> findAudioFiles (const juce::File& directory,
                                                    juce::AudioFormatManager& formatManager);
 
     /** Cheap check: true if the folder can be opened, i.e. it holds at least one audio file.
-        For Logic projects that means an AIFF inside Media/Audio Files. */
+        For Logic projects that means an AIFF or MP3 inside Media/Audio Files. */
     static bool isOpenableDirectory (const juce::File& directory,
                                      juce::AudioFormatManager& formatManager);
 

@@ -9,7 +9,7 @@ Built with C++17 and [JUCE](https://juce.com).
 ## Features
 
 - **One row per track**: waveform, mute (`M`), solo (`S`) and volume box for each audio file, all sharing a single playhead so tracks stay in sync.
-- **Folders and Logic projects**: open any folder of audio, or a `.logicx` package (its `Media/Audio Files` AIFFs are used).
+- **Folders and Logic projects**: open any folder of audio, or a `.logicx` package (the AIFF and MP3 files in its `Media/Audio Files` are used).
 - **Root folders and Browse Roots**: save the folders that hold your audio projects, then open any project from the File menu in two clicks.
 - **Slow-down practice**: playback speed from 10% to 100% in steps of 5%, with pitch preserved.
 - **Loop region**: drag on a waveform to set in/out points; playback loops between them.
@@ -29,10 +29,11 @@ Built with C++17 and [JUCE](https://juce.com).
 
 ### How files are picked
 
-- Supported formats are whatever JUCE's basic formats can read (AIFF, WAV, OGG, FLAC, and so on).
+- Supported formats are whatever JUCE's basic formats can read (AIFF, WAV, MP3, OGG, FLAC, and so on). Plain folders include MP3 files. Logic projects load AIFF and MP3 from `Media/Audio Files`.
 - If several files share a basename (for example `Bass.aif`, `Bass.ogg`, `Bass.wav`), only one is used, preferring AIFF, then OGG, then WAV.
 - If the shortest filename is a prefix of every other filename (a full-song bounce next to its stems), it is skipped.
 - Tracks are sorted by natural filename order.
+- Track labels are the file names. In a Logic project with more than one audio file, if every file has the same prefix up to and including its last underscore and the same extension, the label shows only the text between them. For example, `My Song_Vocals.aif` and `My song_Drums.aif` are labelled `Vocals` and `Drums`. Saved track settings still use the full file names.
 
 ## Keyboard
 
@@ -92,7 +93,7 @@ If your projects live under a few parent folders (for example `~/Music/Logic` or
 - **Which folders are listed**:
   - The root itself, and folders down to the chosen depth, are candidates.
   - A regular folder is listed if it holds at least one audio file the app can read.
-  - A Logic Pro project (`.logicx`) is listed only if its `Media/Audio Files` folder contains at least one AIFF (`.aif` or `.aiff`), which is the only format the app loads from Logic projects. Projects with no AIFFs there are left out. A project is not searched further.
+  - A Logic Pro project (`.logicx`) is listed only if its `Media/Audio Files` folder contains at least one AIFF (`.aif` or `.aiff`) or MP3. Projects with none of those are left out. A project is not searched further.
   - Logic projects appear without the `.logicx` suffix, so `Freight Train Shuffle Stems.logicx` reads as `Freight Train Shuffle Stems`. Choosing it still opens the full project.
   - Each project that can be opened shows, in parentheses, how many audio files would be loaded. Files that loading skips are not counted: duplicate basenames keep one file, and a full-track bounce is left out. For example, `Freight Train Shuffle Stems (5)`. The same count appears on **Open this folder**.
   - A folder that is not itself openable still appears as a submenu when something eligible is found underneath it. Folders with nothing eligible are left out.

@@ -3,7 +3,8 @@
 TrackRowComponent::TrackRowComponent (MixerTrack& trackToControl, juce::int64 timelineLength)
     : track (trackToControl)
 {
-    nameLabel.setText (track.name, juce::dontSendNotification);
+    nameLabel.setText (track.displayName.isNotEmpty() ? track.displayName : track.name,
+                       juce::dontSendNotification);
     nameLabel.setJustificationType (juce::Justification::centredLeft);
     nameLabel.setColour (juce::Label::textColourId, juce::Colours::white);
     nameLabel.setTooltip (track.file.getFullPathName());

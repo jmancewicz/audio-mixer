@@ -18,7 +18,10 @@
 struct MixerTrack
 {
     juce::File file;
+    /** File name, used as the key for saved track settings. */
     juce::String name;
+    /** Text shown for the track in the UI. */
+    juce::String displayName;
 
     /** Decoded samples, always 2 channels, always at the project sample rate. */
     juce::AudioBuffer<float> audio;

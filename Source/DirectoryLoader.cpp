@@ -137,7 +137,7 @@ bool DirectoryLoader::isOpenableDirectory (const juce::File& directory,
     if (! directory.isDirectory())
         return false;
 
-    // Logic projects only load AIFF from Media/Audio Files (see findAudioFiles), so
+    // Logic projects load AIFF and MP3 from Media/Audio Files (see findAudioFiles), so
     // require at least one of those; plain folders accept any readable audio format.
     const auto isLogic = isLogicxPackage (directory);
     const auto audioDirectory = resolveAudioDirectory (directory);
@@ -145,7 +145,7 @@ bool DirectoryLoader::isOpenableDirectory (const juce::File& directory,
     if (! audioDirectory.isDirectory())
         return false;
 
-    const juce::String wildcard = isLogic ? juce::String ("*.aif;*.aiff")
+    const juce::String wildcard = isLogic ? juce::String ("*.aif;*.aiff;*.mp3")
                                           : formatManager.getWildcardForAllFormats();
 
     for (const auto& entry : juce::RangedDirectoryIterator (audioDirectory, false, wildcard, juce::File::findFiles))
@@ -179,9 +179,9 @@ juce::Array<juce::File> DirectoryLoader::findAudioFiles (const juce::File& direc
 
     if (isLogicxPackage (directory))
     {
-        // Logic bounce/region audio lives here as AIFF; skip WAV companions.
+        // Logic bounce/region audio lives here as AIFF or MP3; skip WAV companions.
         for (const auto& file : audioDirectory.findChildFiles (juce::File::findFiles, false, "*"))
-            if (file.hasFileExtension ("aif;aiff"))
+            if (file.hasFileExtension ("aif;aiff;mp3"))
                 files.add (file);
     }
     else
@@ -251,6 +251,47 @@ void DirectoryLoader::run()
             errors.add (error);
     }
 
+    // Logic projects often name stems "<song>_<part>.<ext>". When every loaded
+    // file shares that prefix and extension, show only the part after the prefix.
+    if (isLogicxPackage (directory) && loadedTracks.size() > 1)
+    {
+        const auto prefixOf = [] (const juce::String& fileName)
+        {
+            const auto stem = fileName.upToLastOccurrenceOf (".", false, false);
+            const auto underscore = stem.lastIndexOfChar ('_');
+            return underscore >= 0 ? stem.substring (0, underscore + 1) : juce::String();
+        };
+
+        const auto suffixOf = [] (const juce::String& fileName)
+        {
+            const auto dot = fileName.lastIndexOfChar ('.');
+            return dot >= 0 ? fileName.substring (dot) : juce::String();
+        };
+
+        const auto prefix = prefixOf (loadedTracks.front()->name);
+        const auto suffix = suffixOf (loadedTracks.front()->name);
+        auto allMatch = prefix.isNotEmpty() && suffix.isNotEmpty();
+
+        for (const auto& track : loadedTracks)
+        {
+            if (! allMatch)
+                break;
+
+            const auto remaining = track->name.substring (prefix.length(),
+                                                          track->name.length() - suffix.length());
+
+            if (! prefixOf (track->name).equalsIgnoreCase (prefix)
+                || ! suffixOf (track->name).equalsIgnoreCase (suffix)
+                || remaining.isEmpty())
+                allMatch = false;
+        }
+
+        if (allMatch)
+            for (auto& track : loadedTracks)
+                track->displayName = track->name.substring (prefix.length(),
+                                                            track->name.length() - suffix.length());
+    }
+
     setProgress (1.0);
 }
 
@@ -288,6 +329,7 @@ std::unique_ptr<MixerTrack> DirectoryLoader::loadFile (const juce::File& file, j
     auto track = std::make_unique<MixerTrack>();
     track->file = file;
     track->name = file.getFileName();
+    track->displayName = track->name;
     track->fileSampleRate = reader->sampleRate;
     track->fileLengthSamples = reader->lengthInSamples;
 
