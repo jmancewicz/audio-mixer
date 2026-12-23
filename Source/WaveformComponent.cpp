@@ -22,6 +22,12 @@ namespace
     constexpr float dragThresholdPixels = 3.0f;
     constexpr float volumeKeyRadius = 4.0f;
     constexpr float volumeKeyHitRadius = 7.0f;
+
+    /** Ctrl, Option, Cmd, or a right/secondary click. */
+    bool hasNonShiftModifier (const juce::ModifierKeys& mods)
+    {
+        return mods.isCtrlDown() || mods.isAltDown() || mods.isCommandDown() || mods.isPopupMenu();
+    }
 }
 
 WaveformComponent::WaveformComponent()
@@ -486,6 +492,7 @@ void WaveformComponent::mouseDown (const juce::MouseEvent& event)
     dragAnchorX = (float) event.position.x;
     dragAnchorSample = xToSample (dragAnchorX);
     dragIsSelection = false;
+    gestureStartedUnmodified = ! hasNonShiftModifier (event.mods) && ! event.mods.isShiftDown();
 }
 
 void WaveformComponent::mouseDrag (const juce::MouseEvent& event)
@@ -509,6 +516,9 @@ void WaveformComponent::mouseDrag (const juce::MouseEvent& event)
 
         return;
     }
+
+    if (! gestureStartedUnmodified || hasNonShiftModifier (event.mods))
+        return;
 
     if (! dragIsSelection && std::abs (event.position.x - dragAnchorX) < dragThresholdPixels)
         return;
@@ -536,22 +546,28 @@ void WaveformComponent::mouseUp (const juce::MouseEvent& event)
 
     const auto sample = xToSample ((float) event.position.x);
 
+    const auto unmodified = gestureStartedUnmodified && ! hasNonShiftModifier (event.mods);
+
     if (event.mods.isShiftDown())
     {
         if (onPlayStartSet != nullptr)
             onPlayStartSet (sample);
     }
-    else if (dragIsSelection)
+    else if (unmodified)
     {
-        if (onRangeDragged != nullptr)
-            onRangeDragged (dragAnchorSample, sample);
-    }
-    else if (onSeek != nullptr)
-    {
-        onSeek (sample);
+        if (dragIsSelection)
+        {
+            if (onRangeDragged != nullptr)
+                onRangeDragged (dragAnchorSample, sample);
+        }
+        else if (onSeek != nullptr)
+        {
+            onSeek (sample);
+        }
     }
 
     dragIsSelection = false;
+    gestureStartedUnmodified = false;
 
     if (onInteractionEnd != nullptr)
         onInteractionEnd();

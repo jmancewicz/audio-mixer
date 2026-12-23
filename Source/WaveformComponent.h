@@ -102,6 +102,8 @@ private:
     juce::int64 dragAnchorSample = 0;
     float dragAnchorX = 0.0f;
     bool dragIsSelection = false;
+    /** Only a click with no modifier keys may seek or set the loop range. */
+    bool gestureStartedUnmodified = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WaveformComponent)
 };
