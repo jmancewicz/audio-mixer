@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TimeStretcher.h"
+#include "VolumeEnvelope.h"
 
 #include <atomic>
 #include <memory>
@@ -29,6 +30,26 @@ struct MixerTrack
     std::atomic<float> volume { 1.0f };
     std::atomic<bool> mute { false };
     std::atomic<bool> solo { false };
+
+    /** Volume automation, multiplied with `volume`. Empty means no automation. */
+    VolumeKeys getVolumeKeys() const
+    {
+        const juce::SpinLock::ScopedLockType lock (volumeKeysLock);
+        return volumeKeys;
+    }
+
+    void setVolumeKeys (VolumeKeys newKeys)
+    {
+        {
+            const juce::SpinLock::ScopedLockType lock (volumeKeysLock);
+            std::swap (volumeKeys, newKeys);
+        }
+        // The old keys are freed here, outside the lock.
+    }
+
+    /** Held by the audio thread while it mixes this track. */
+    mutable juce::SpinLock volumeKeysLock;
+    VolumeKeys volumeKeys;
 
     /** Min/max envelope used for drawing, covering this track's own length. */
     std::vector<float> peakMin, peakMax;

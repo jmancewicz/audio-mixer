@@ -463,6 +463,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
         return true;
     }
 
+    if (key.isKeyCode (juce::KeyPress::backspaceKey) || key.isKeyCode (juce::KeyPress::deleteKey))
+    {
+        for (auto& row : rows)
+            if (row->getWaveform().deleteSelectedVolumeKey())
+                return true;
+    }
+
     if (key.getTextCharacter() == 't' || key.getTextCharacter() == 'T')
     {
         swapSoloAndMute();
@@ -681,7 +688,18 @@ void MainComponent::rebuildTrackUI()
 
         row->getWaveform().onInteractionStart = [this]
         {
+            clearVolumeKeySelections (nullptr);
             beginWaveformInteraction();
+        };
+
+        row->getWaveform().onVolumeKeySelected = [this, waveform = &row->getWaveform()]
+        {
+            clearVolumeKeySelections (waveform);
+        };
+
+        row->getWaveform().onVolumeKeysChanged = [this]
+        {
+            scheduleConfigSave();
         };
 
         row->getWaveform().onInteractionEnd = [this]
@@ -750,6 +768,7 @@ void MainComponent::applyConfigToTracks (const MixerConfig& config)
                 track->volume.store (it->second.volume);
                 track->mute.store (it->second.mute);
                 track->solo.store (it->second.solo);
+                track->setVolumeKeys (it->second.volumeKeys);
             }
         }
     }
@@ -783,6 +802,7 @@ void MainComponent::resetPlaybackSettingsToDefaults()
             track->volume.store (1.0f);
             track->mute.store (false);
             track->solo.store (false);
+            track->setVolumeKeys ({});
         }
     }
 }
@@ -823,6 +843,7 @@ void MainComponent::saveConfig()
             settings.volume = track->volume.load();
             settings.mute = track->mute.load();
             settings.solo = track->solo.load();
+            settings.volumeKeys = track->getVolumeKeys();
             config.tracks[track->name] = settings;
         }
     }
@@ -834,6 +855,13 @@ void MainComponent::scheduleConfigSave()
 {
     configDirty = true;
     configSaveCountdown = uiTimerHz / 2; // ~0.5 s debounce
+}
+
+void MainComponent::clearVolumeKeySelections (WaveformComponent* keep)
+{
+    for (auto& row : rows)
+        if (&row->getWaveform() != keep)
+            row->getWaveform().clearVolumeKeySelection();
 }
 
 void MainComponent::swapSoloAndMute()

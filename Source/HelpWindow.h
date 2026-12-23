@@ -18,6 +18,7 @@ public:
                              "Tracks with neither are left alone. Flip between hearing only one instrument and "
                              "hearing everything except it." },
                       { "F", "Toggle full screen." },
+                      { "Delete", "Delete the selected volume key." },
                       { "Option + Left / Right", "Nudge the loop in point earlier / later." },
                       { "Cmd or Ctrl + Left / Right", "Nudge the loop out point earlier / later." } },
                     "Nudges move by one pixel at the current zoom level, so zooming in gives finer control. "
@@ -28,6 +29,12 @@ public:
                       { "Drag", "Set the loop region from where you pressed to where you release." },
                       { "Shift + click", "Set the play-start marker (green line) at that point." },
                       { "Shift + drag", "Move the play-start marker as you drag." },
+                      { "Ctrl + click", "Add a volume key to that track. The top of the waveform is full volume and "
+                                        "the bottom is silence, in steps of 5%. Volume changes linearly between keys "
+                                        "and holds the first / last key's level before / after them. The key level "
+                                        "is multiplied by the track's volume box. Saved with the folder." },
+                      { "Click a volume key", "Select it (orange). Press Delete to remove it." },
+                      { "Drag a volume key", "Move it in time and level, between its neighbours." },
                       { "Two-finger scroll up / down", "Zoom the timeline in / out around the pointer." },
                       { "Two-finger scroll left / right", "Pan the timeline." },
                       { "Pinch", "Zoom in / out around the pointer." } });

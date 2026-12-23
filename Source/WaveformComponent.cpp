@@ -1,5 +1,6 @@
 #include "WaveformComponent.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -14,8 +15,13 @@ namespace
     const auto playStartColour = juce::Colour (0xff6dff9a);
     const auto beatLineColour = juce::Colour (0x556dff9a);
     const auto playheadColour = juce::Colour (0xffff4d4d);
+    const auto volumeLineColour = juce::Colour (0xddf2f2f2);
+    const auto volumeKeyFillColour = juce::Colour (0xff15181d);
+    const auto volumeKeySelectedColour = juce::Colour (0xffff9f43);
 
     constexpr float dragThresholdPixels = 3.0f;
+    constexpr float volumeKeyRadius = 4.0f;
+    constexpr float volumeKeyHitRadius = 7.0f;
 }
 
 WaveformComponent::WaveformComponent()
@@ -270,6 +276,8 @@ void WaveformComponent::paint (juce::Graphics& g)
         }
     }
 
+    paintVolumeKeys (g);
+
     if (playStartX >= 0.0f && playStartX <= width)
     {
         g.setColour (playStartColour);
@@ -280,6 +288,149 @@ void WaveformComponent::paint (juce::Graphics& g)
     {
         g.setColour (playheadColour);
         g.fillRect (playheadX - 0.5f, 0.0f, 1.5f, height);
+    }
+}
+
+//==============================================================================
+float WaveformComponent::volumeToY (float value) const
+{
+    const auto usable = juce::jmax (1.0f, (float) getHeight() - 2.0f * volumeKeyRadius);
+    return volumeKeyRadius + (1.0f - value) * usable;
+}
+
+float WaveformComponent::yToVolume (float y) const
+{
+    const auto usable = juce::jmax (1.0f, (float) getHeight() - 2.0f * volumeKeyRadius);
+    return quantiseVolumeKeyValue (1.0f - (y - volumeKeyRadius) / usable);
+}
+
+int WaveformComponent::findVolumeKeyAt (juce::Point<float> position) const
+{
+    if (track == nullptr)
+        return -1;
+
+    const auto keys = track->getVolumeKeys();
+    auto best = -1;
+    auto bestDistance = volumeKeyHitRadius;
+
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        const auto centre = juce::Point<float> (sampleToX (keys[i].sample), volumeToY (keys[i].value));
+        const auto distance = centre.getDistanceFrom (position);
+
+        if (distance <= bestDistance)
+        {
+            best = (int) i;
+            bestDistance = distance;
+        }
+    }
+
+    return best;
+}
+
+void WaveformComponent::selectVolumeKey (int index)
+{
+    selectedKey = index;
+    repaint();
+
+    if (index >= 0 && onVolumeKeySelected != nullptr)
+        onVolumeKeySelected();
+}
+
+void WaveformComponent::clearVolumeKeySelection()
+{
+    if (selectedKey < 0)
+        return;
+
+    selectedKey = -1;
+    repaint();
+}
+
+bool WaveformComponent::deleteSelectedVolumeKey()
+{
+    if (track == nullptr || selectedKey < 0)
+        return false;
+
+    auto keys = track->getVolumeKeys();
+
+    if (selectedKey < (int) keys.size())
+        keys.erase (keys.begin() + selectedKey);
+
+    track->setVolumeKeys (std::move (keys));
+    selectedKey = -1;
+    draggedKey = -1;
+    repaint();
+
+    if (onVolumeKeysChanged != nullptr)
+        onVolumeKeysChanged();
+
+    return true;
+}
+
+void WaveformComponent::moveDraggedVolumeKey (juce::Point<float> position)
+{
+    auto keys = track->getVolumeKeys();
+
+    if (draggedKey < 0 || draggedKey >= (int) keys.size())
+        return;
+
+    // Keys keep their order, so a key can't be dragged past its neighbours.
+    const auto index = (size_t) draggedKey;
+    const auto lowest = index > 0 ? keys[index - 1].sample : (juce::int64) 0;
+    const auto highest = index + 1 < keys.size() ? keys[index + 1].sample : timelineLength;
+
+    auto& key = keys[index];
+    const auto sample = juce::jlimit (lowest, juce::jmax (lowest, highest), xToSample (position.x));
+    const auto value = yToVolume (position.y);
+
+    if (key.sample == sample && juce::exactlyEqual (key.value, value))
+        return;
+
+    key.sample = sample;
+    key.value = value;
+    track->setVolumeKeys (std::move (keys));
+    draggedKeyMoved = true;
+    repaint();
+}
+
+void WaveformComponent::paintVolumeKeys (juce::Graphics& g) const
+{
+    if (track == nullptr || viewLength <= 0)
+        return;
+
+    const auto keys = track->getVolumeKeys();
+
+    if (keys.empty())
+        return;
+
+    const auto width = (float) getWidth();
+
+    juce::Path curve;
+    curve.startNewSubPath (juce::jmin (0.0f, sampleToX (keys.front().sample)), volumeToY (keys.front().value));
+
+    for (const auto& key : keys)
+        curve.lineTo (sampleToX (key.sample), volumeToY (key.value));
+
+    curve.lineTo (juce::jmax (width, sampleToX (keys.back().sample)), volumeToY (keys.back().value));
+
+    g.setColour (volumeLineColour);
+    g.strokePath (curve, juce::PathStrokeType (1.5f));
+
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        const auto x = sampleToX (keys[i].sample);
+
+        if (x < -volumeKeyRadius || x > width + volumeKeyRadius)
+            continue;
+
+        const auto circle = juce::Rectangle<float> (volumeKeyRadius * 2.0f, volumeKeyRadius * 2.0f)
+                                .withCentre ({ x, volumeToY (keys[i].value) });
+        const auto selected = (int) i == selectedKey;
+
+        g.setColour (selected ? volumeKeySelectedColour : volumeKeyFillColour);
+        g.fillEllipse (circle);
+        g.setColour (selected ? volumeKeySelectedColour : volumeLineColour);
+        g.drawEllipse (circle, 1.5f);
     }
 }
 
@@ -298,8 +449,39 @@ void WaveformComponent::mouseDown (const juce::MouseEvent& event)
     if (track == nullptr || timelineLength <= 0)
         return;
 
+    draggedKey = -1;
+    draggedKeyMoved = false;
+
+    if (const auto hit = findVolumeKeyAt (event.position); hit >= 0)
+    {
+        draggedKey = hit;
+        selectVolumeKey (hit);
+        return;
+    }
+
+    if (event.mods.isCtrlDown())
+    {
+        auto keys = track->getVolumeKeys();
+        const VolumeKey key { juce::jlimit<juce::int64> (0, timelineLength, xToSample (event.position.x)),
+                              yToVolume (event.position.y) };
+        const auto insertAt = std::upper_bound (keys.begin(), keys.end(), key,
+                                                [] (const VolumeKey& a, const VolumeKey& b) { return a.sample < b.sample; });
+        const auto index = (int) std::distance (keys.begin(), keys.insert (insertAt, key));
+
+        track->setVolumeKeys (std::move (keys));
+        draggedKey = index;
+        selectVolumeKey (index);
+
+        if (onVolumeKeysChanged != nullptr)
+            onVolumeKeysChanged();
+
+        return;
+    }
+
     if (onInteractionStart != nullptr)
         onInteractionStart();
+
+    clearVolumeKeySelection();
 
     dragAnchorX = (float) event.position.x;
     dragAnchorSample = xToSample (dragAnchorX);
@@ -310,6 +492,14 @@ void WaveformComponent::mouseDrag (const juce::MouseEvent& event)
 {
     if (track == nullptr || timelineLength <= 0)
         return;
+
+    if (draggedKey >= 0)
+    {
+        if (draggedKeyMoved || event.getDistanceFromDragStart() >= (int) dragThresholdPixels)
+            moveDraggedVolumeKey (event.position);
+
+        return;
+    }
 
     // Shift-drag moves the play-start marker.
     if (event.mods.isShiftDown())
@@ -333,6 +523,16 @@ void WaveformComponent::mouseUp (const juce::MouseEvent& event)
 {
     if (track == nullptr || timelineLength <= 0)
         return;
+
+    if (draggedKey >= 0)
+    {
+        if (draggedKeyMoved && onVolumeKeysChanged != nullptr)
+            onVolumeKeysChanged();
+
+        draggedKey = -1;
+        draggedKeyMoved = false;
+        return;
+    }
 
     const auto sample = xToSample ((float) event.position.x);
 

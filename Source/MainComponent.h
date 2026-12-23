@@ -67,6 +67,8 @@ private:
     void scheduleConfigSave();
     void updateAudibility();
     void swapSoloAndMute();
+    /** Deselects volume keys in every waveform except `keep` (may be null). */
+    void clearVolumeKeySelections (WaveformComponent* keep);
     void refreshTransportUI();
     void refreshPlayheadDisplay (bool allowPlaybackFollow = true);
     void clearInOutPoints();

@@ -299,6 +299,9 @@ void MixerEngine::addTracksInto (float* const* outputChannelData,
 
         const auto numSourceChannels = track->audio.getNumChannels();
 
+        const juce::SpinLock::ScopedLockType keysLock (track->volumeKeysLock);
+        const auto& keys = track->volumeKeys;
+
         for (int channel = 0; channel < numOutputChannels; ++channel)
         {
             auto* destination = outputChannelData[channel];
@@ -310,7 +313,27 @@ void MixerEngine::addTracksInto (float* const* outputChannelData,
 
             const auto* source = track->audio.getReadPointer (juce::jmin (channel, numSourceChannels - 1));
 
-            if (wholeSampleStep)
+            if (! keys.empty())
+            {
+                size_t segment = 0;
+
+                for (int i = 0; i < numSamples; ++i)
+                {
+                    const auto position = startPosition + (double) i * speedRatio;
+
+                    if (position >= (double) length)
+                        break;
+
+                    if (wholeSampleStep && position < 0.0)
+                        continue;
+
+                    const auto envelope = volumeEnvelopeAt (keys, position, segment);
+                    const auto value = wholeSampleStep ? source[(size_t) position]
+                                                       : sampleAt (source, length, position);
+                    destination[i] += gain * envelope * value;
+                }
+            }
+            else if (wholeSampleStep)
             {
                 const auto start = (juce::int64) startPosition;
 

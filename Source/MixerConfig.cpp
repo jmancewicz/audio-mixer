@@ -1,5 +1,7 @@
 #include "MixerConfig.h"
 
+#include <algorithm>
+
 namespace
 {
     const char* configFileName = "audio-mixer.json";
@@ -74,6 +76,21 @@ MixerConfig MixerConfig::load (const juce::File& directory)
             settings.mute = values->getProperty ("mute");
             settings.solo = values->getProperty ("solo");
 
+            if (auto* keys = values->getProperty ("volumeKeys").getArray())
+            {
+                for (const auto& key : *keys)
+                {
+                    if (auto* pair = key.getArray(); pair != nullptr && pair->size() == 2)
+                    {
+                        settings.volumeKeys.push_back ({ juce::jmax<juce::int64> (0, (juce::int64) (double) (*pair)[0]),
+                                                         quantiseVolumeKeyValue ((float) (double) (*pair)[1]) });
+                    }
+                }
+
+                std::stable_sort (settings.volumeKeys.begin(), settings.volumeKeys.end(),
+                                  [] (const VolumeKey& a, const VolumeKey& b) { return a.sample < b.sample; });
+            }
+
             config.tracks[entry.name.toString()] = settings;
         }
     }
@@ -94,6 +111,16 @@ bool MixerConfig::save (const juce::File& directory) const
         values->setProperty ("volume", (double) track.second.volume);
         values->setProperty ("mute", track.second.mute);
         values->setProperty ("solo", track.second.solo);
+
+        if (! track.second.volumeKeys.empty())
+        {
+            juce::Array<juce::var> keys;
+
+            for (const auto& key : track.second.volumeKeys)
+                keys.add (juce::Array<juce::var> { (double) key.sample, (double) key.value });
+
+            values->setProperty ("volumeKeys", keys);
+        }
 
         trackObjects->setProperty (track.first, juce::var (values));
     }

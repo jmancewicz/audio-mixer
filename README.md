@@ -44,6 +44,7 @@ Built with C++17 and [JUCE](https://juce.com).
 | `C` | Clear the loop in/out points |
 | `T` | Swap solo and mute: every soloed track becomes muted and every muted track becomes soloed. Tracks with neither are left alone, and nothing happens if no track is soloed or muted. Handy for flipping between hearing only one instrument and hearing everything except it. |
 | `F` | Toggle full screen |
+| `Delete` | Delete the selected volume key |
 | `Option` + `Left` / `Right` | Nudge the loop **in** point earlier / later |
 | `Cmd` or `Ctrl` + `Left` / `Right` | Nudge the loop **out** point earlier / later |
 
@@ -59,9 +60,16 @@ All of these act on any track's waveform; the loop, marker and playhead are shar
 | Drag | Set the loop region from where you pressed to where you release |
 | `Shift` + click | Set the play-start marker at that point |
 | `Shift` + drag | Move the play-start marker as you drag |
+| `Ctrl` + click | Add a volume key to that track at that time and level (see below) |
+| Click a volume key | Select it (shown in orange); press `Delete` to remove it |
+| Drag a volume key | Move it in time and level, between its neighbours |
 | Two-finger scroll up / down | Zoom the timeline in / out around the pointer |
 | Two-finger scroll left / right | Pan the timeline |
 | Pinch | Zoom in / out around the pointer |
+
+### Volume keys
+
+Each track can have volume automation. `Ctrl`-click in a waveform to add a key: the top of the waveform is full volume and the bottom is silence, in steps of 5%. Keys are drawn as circles joined by lines. Between keys the volume changes linearly; before the first key and after the last it stays at that key's level. The curve is only drawn on tracks that have keys. The automation is multiplied by the track's volume box, applies to playback and Export, and is saved with the folder.
 
 Other controls:
 

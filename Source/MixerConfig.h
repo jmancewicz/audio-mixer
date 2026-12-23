@@ -1,5 +1,7 @@
 #pragma once
 
+#include "VolumeEnvelope.h"
+
 #include <map>
 
 #include <juce_core/juce_core.h>
@@ -10,6 +12,7 @@ struct TrackSettings
     float volume = 1.0f;
     bool mute = false;
     bool solo = false;
+    VolumeKeys volumeKeys;
 };
 
 /**

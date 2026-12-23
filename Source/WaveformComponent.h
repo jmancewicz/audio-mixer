@@ -42,6 +42,15 @@ public:
     /** Fired around mouse/gesture edits so playback follow can pause. */
     std::function<void()> onInteractionStart;
     std::function<void()> onInteractionEnd;
+    /** A volume key on this track was selected. */
+    std::function<void()> onVolumeKeySelected;
+    /** The track's volume keys were added, moved or deleted. */
+    std::function<void()> onVolumeKeysChanged;
+
+    bool hasSelectedVolumeKey() const noexcept { return selectedKey >= 0; }
+    void clearVolumeKeySelection();
+    /** Returns false when no key is selected. */
+    bool deleteSelectedVolumeKey();
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -57,6 +66,17 @@ private:
     float sampleToX (juce::int64 samplePosition) const;
     void renderWaveformImage();
     void zoomByFactor (float x, double factor);
+
+    float volumeToY (float value) const;
+    float yToVolume (float y) const;
+    int findVolumeKeyAt (juce::Point<float> position) const;
+    void selectVolumeKey (int index);
+    void moveDraggedVolumeKey (juce::Point<float> position);
+    void paintVolumeKeys (juce::Graphics&) const;
+
+    int selectedKey = -1;
+    int draggedKey = -1;
+    bool draggedKeyMoved = false;
 
     MixerTrack* track = nullptr;
     juce::int64 timelineLength = 0;
