@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(AudioMixer VERSION 1.1.0 LANGUAGES C CXX)
+project(AudioMixer VERSION 1.2.0 LANGUAGES C CXX)
 string(TIMESTAMP AUDIO_MIXER_BUILD_ID "%Y%m%d-%H%M%S")
 string(TIMESTAMP AUDIO_MIXER_BUILD_SEQ "%H%M%S")
 set(AUDIO_MIXER_BUILD_VERSION
