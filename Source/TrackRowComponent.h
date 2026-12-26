@@ -21,11 +21,17 @@ public:
     void updateAudibility (bool anySoloed);
 
     std::function<void()> onSettingsChanged;
+    /** Fired around a mute, solo or volume edit, for undo. */
+    std::function<void()> onEditStart;
+    std::function<void (const juce::String& name)> onEditEnd;
+    bool volumeEditOpen = false;
 
     void resized() override;
 
 private:
     void sliderValueChanged (juce::Slider*) override;
+    void sliderDragStarted (juce::Slider*) override;
+    void sliderDragEnded (juce::Slider*) override;
     void buttonClicked (juce::Button*) override;
 
     MixerTrack& track;

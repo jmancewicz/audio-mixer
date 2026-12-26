@@ -11,6 +11,77 @@ namespace
     constexpr int transportBarHeight = 56;
     constexpr int trackRowHeight = 110;
     constexpr int uiTimerHz = 30;
+
+    bool sameVolumeKeys (const VolumeKeys& a, const VolumeKeys& b)
+    {
+        if (a.size() != b.size())
+            return false;
+
+        for (size_t i = 0; i < a.size(); ++i)
+            if (a[i].sample != b[i].sample || ! juce::exactlyEqual (a[i].value, b[i].value))
+                return false;
+
+        return true;
+    }
+
+    bool sameMix (const MainComponent::MixSnapshot& a, const MainComponent::MixSnapshot& b)
+    {
+        if (! juce::exactlyEqual (a.speed, b.speed)
+            || a.countInEnabled != b.countInEnabled
+            || a.countIn != b.countIn
+            || a.tempo != b.tempo
+            || a.loopStart != b.loopStart
+            || a.loopEnd != b.loopEnd
+            || a.playStart != b.playStart
+            || a.tracks.size() != b.tracks.size())
+            return false;
+
+        for (const auto& entry : a.tracks)
+        {
+            const auto other = b.tracks.find (entry.first);
+
+            if (other == b.tracks.end())
+                return false;
+
+            const auto& left = entry.second;
+            const auto& right = other->second;
+
+            if (! juce::exactlyEqual (left.volume, right.volume)
+                || left.mute != right.mute
+                || left.solo != right.solo
+                || ! sameVolumeKeys (left.volumeKeys, right.volumeKeys))
+                return false;
+        }
+
+        return true;
+    }
+
+    class MixUndoAction final : public juce::UndoableAction
+    {
+    public:
+        MixUndoAction (MainComponent& ownerToUse,
+                       MainComponent::MixSnapshot beforeToUse,
+                       MainComponent::MixSnapshot afterToUse)
+            : owner (ownerToUse), before (std::move (beforeToUse)), after (std::move (afterToUse))
+        {
+        }
+
+        bool perform() override
+        {
+            owner.applyMix (after);
+            return true;
+        }
+
+        bool undo() override
+        {
+            owner.applyMix (before);
+            return true;
+        }
+
+    private:
+        MainComponent& owner;
+        MainComponent::MixSnapshot before, after;
+    };
 }
 
 MainComponent::MainComponent()
@@ -37,9 +108,11 @@ MainComponent::MainComponent()
     countInPanel.tempoSlider.addListener (this);
     countInPanel.onEnabledChanged = [this]
     {
+        beginMixEdit();
         syncCountInSettingsToEngine();
         applyBeatGridToRows();
         scheduleConfigSave();
+        endMixEdit ("Count-in");
     };
     addAndMakeVisible (countInPanel);
 
@@ -171,7 +244,7 @@ void MainComponent::resized()
 //==============================================================================
 juce::StringArray MainComponent::getMenuBarNames()
 {
-    return { "File", "View", "Audio", "Help" };
+    return { "File", "Edit", "View", "Audio", "Help" };
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juce::String&)
@@ -207,9 +280,16 @@ juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juc
     }
     else if (topLevelMenuIndex == 1)
     {
-        menu.addItem (toggleFullscreenCmd, "Full Screen", true, fullscreen);
+        const auto undoName = undoManager.getUndoDescription();
+        const auto redoName = undoManager.getRedoDescription();
+        menu.addItem (undoCmd, undoName.isNotEmpty() ? "Undo " + undoName : "Undo", undoManager.canUndo());
+        menu.addItem (redoCmd, redoName.isNotEmpty() ? "Redo " + redoName : "Redo", undoManager.canRedo());
     }
     else if (topLevelMenuIndex == 2)
+    {
+        menu.addItem (toggleFullscreenCmd, "Full Screen", true, fullscreen);
+    }
+    else if (topLevelMenuIndex == 3)
     {
         const auto preferred = getPreferredOutputDeviceName();
         menu.addItem (outputDeviceSystemDefaultCmd, "System Default", true, preferred.isEmpty());
@@ -226,7 +306,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int topLevelMenuIndex, const juc
                           preferred.isNotEmpty() && preferred == name);
         }
     }
-    else if (topLevelMenuIndex == 3)
+    else if (topLevelMenuIndex == 4)
     {
         menu.addItem (showHelpCmd, "Audio Mixer Help");
     }
@@ -254,6 +334,14 @@ void MainComponent::menuItemSelected (int menuItemID, int)
         AppSettings::getProperties().setValue (recentDirectoriesKey, recentDirectories.toString());
         AppSettings::saveIfNeeded();
         menuItemsChanged();
+    }
+    else if (menuItemID == undoCmd)
+    {
+        performUndo();
+    }
+    else if (menuItemID == redoCmd)
+    {
+        performRedo();
     }
     else if (menuItemID == toggleFullscreenCmd)
     {
@@ -436,21 +524,85 @@ void MainComponent::reconcileAudioOutputDevice()
 
 void MainComponent::sliderValueChanged (juce::Slider* slider)
 {
+    const auto edited = slider == &speedSlider
+                     || slider == &countInPanel.countSlider
+                     || slider == &countInPanel.tempoSlider;
+
+    if (! edited)
+        return;
+
+    const auto typed = ! sliderEditOpen && ! applyingMix;
+
+    if (typed)
+        beginMixEdit();
+
     if (slider == &speedSlider)
     {
         mixer.setSpeed (speedSlider.getValue());
         scheduleConfigSave();
     }
-    else if (slider == &countInPanel.countSlider || slider == &countInPanel.tempoSlider)
+    else
     {
         syncCountInSettingsToEngine();
         applyBeatGridToRows();
         scheduleConfigSave();
     }
+
+    if (typed)
+        endMixEdit (slider == &speedSlider ? "Speed"
+                    : slider == &countInPanel.countSlider ? "Count" : "Tempo");
+}
+
+void MainComponent::sliderDragStarted (juce::Slider* slider)
+{
+    if (slider != &speedSlider && slider != &countInPanel.countSlider && slider != &countInPanel.tempoSlider)
+        return;
+
+    sliderEditOpen = true;
+    beginMixEdit();
+}
+
+void MainComponent::sliderDragEnded (juce::Slider* slider)
+{
+    if (! sliderEditOpen)
+        return;
+
+    if (slider != &speedSlider && slider != &countInPanel.countSlider && slider != &countInPanel.tempoSlider)
+        return;
+
+    sliderEditOpen = false;
+    endMixEdit (slider == &speedSlider ? "Speed"
+                : slider == &countInPanel.countSlider ? "Count" : "Tempo");
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
 {
+    const auto mods = key.getModifiers();
+
+    if (mods.isCommandDown() && ! mods.isAltDown()
+        && (key.getKeyCode() == 'z' || key.getKeyCode() == 'Z'))
+    {
+        // A focused text box keeps its own typing undo.
+        if (dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr)
+            return false;
+
+        if (mods.isShiftDown())
+            performRedo();
+        else
+            performUndo();
+
+        return true;
+    }
+
+    if (mods.isCommandDown() && (key.getKeyCode() == 'y' || key.getKeyCode() == 'Y'))
+    {
+        if (dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr)
+            return false;
+
+        performRedo();
+        return true;
+    }
+
     if (key == juce::KeyPress::spaceKey)
     {
         togglePlayback();
@@ -466,8 +618,15 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
     if (key.isKeyCode (juce::KeyPress::backspaceKey) || key.isKeyCode (juce::KeyPress::deleteKey))
     {
         for (auto& row : rows)
-            if (row->getWaveform().deleteSelectedVolumeKey())
-                return true;
+        {
+            if (! row->getWaveform().hasSelectedVolumeKey())
+                continue;
+
+            beginMixEdit();
+            const auto deleted = row->getWaveform().deleteSelectedVolumeKey();
+            endMixEdit ("Delete Volume Key");
+            return deleted;
+        }
     }
 
     if (key.getTextCharacter() == 't' || key.getTextCharacter() == 'T')
@@ -494,7 +653,6 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
     if (isLeft || isRight)
     {
         const auto step = loopNudgeStepSamples() * (isRight ? 1 : -1);
-        const auto mods = key.getModifiers();
 
         // Option/Alt arrows nudge the in point; Ctrl/Cmd arrows nudge the out point.
         // Leave plain arrows alone so focused sliders keep their normal behavior.
@@ -591,6 +749,7 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
         mixer.clearTracks();
         resetPlaybackSettingsToDefaults();
         rebuildTrackUI();
+        clearUndoHistory();
         directoryLabel.setText (currentDirectory.getFullPathName(), juce::dontSendNotification);
         statusLabel.setText ("No audio files found", juce::dontSendNotification);
         return;
@@ -643,6 +802,7 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
     seekToInitialPlayhead();
 
     rebuildTrackUI();
+    clearUndoHistory();
     rememberDirectory (currentDirectory);
 
     directoryLabel.setText (currentDirectory.getFullPathName(), juce::dontSendNotification);
@@ -686,10 +846,14 @@ void MainComponent::rebuildTrackUI()
             scheduleConfigSave();
         };
 
+        row->onEditStart = [this] { beginMixEdit(); };
+        row->onEditEnd = [this] (const juce::String& name) { endMixEdit (name); };
+
         row->getWaveform().onInteractionStart = [this]
         {
             clearVolumeKeySelections (nullptr);
             beginWaveformInteraction();
+            beginMixEdit();
         };
 
         row->getWaveform().onVolumeKeySelected = [this, waveform = &row->getWaveform()]
@@ -702,9 +866,13 @@ void MainComponent::rebuildTrackUI()
             scheduleConfigSave();
         };
 
+        row->getWaveform().onVolumeKeyEditStart = [this] { beginMixEdit(); };
+        row->getWaveform().onVolumeKeyEditEnd = [this] { endMixEdit ("Volume Key"); };
+
         row->getWaveform().onInteractionEnd = [this]
         {
             endWaveformInteraction();
+            endMixEdit ("Waveform");
         };
 
         row->getWaveform().onSeek = [this] (juce::int64 sample)
@@ -857,6 +1025,155 @@ void MainComponent::scheduleConfigSave()
     configSaveCountdown = uiTimerHz / 2; // ~0.5 s debounce
 }
 
+MainComponent::MixSnapshot MainComponent::captureMix() const
+{
+    MixSnapshot snapshot;
+    snapshot.speed = mixer.getSpeed();
+    snapshot.countInEnabled = countInPanel.isCountInEnabled();
+    snapshot.countIn = juce::jmax (0, (int) std::lround (countInPanel.countSlider.getValue()));
+    snapshot.tempo = juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue()));
+    snapshot.playStart = playStartSample;
+
+    if (mixer.hasRange())
+    {
+        snapshot.loopStart = mixer.getRangeStart();
+        snapshot.loopEnd = mixer.getRangeEnd();
+    }
+
+    const auto numTracks = mixer.getNumTracks();
+
+    for (int i = 0; i < numTracks; ++i)
+    {
+        if (auto* track = mixer.getTrack (i))
+        {
+            MixSnapshot::TrackState state;
+            state.volume = track->volume.load();
+            state.mute = track->mute.load();
+            state.solo = track->solo.load();
+            state.volumeKeys = track->getVolumeKeys();
+            snapshot.tracks[track->name] = std::move (state);
+        }
+    }
+
+    return snapshot;
+}
+
+void MainComponent::applyMix (const MixSnapshot& snapshot)
+{
+    applyingMix = true;
+
+    speedSlider.setValue (snapshot.speed, juce::dontSendNotification);
+    mixer.setSpeed (speedSlider.getValue());
+    countInPanel.setCountInEnabled (snapshot.countInEnabled);
+    countInPanel.countSlider.setValue ((double) snapshot.countIn, juce::dontSendNotification);
+    countInPanel.tempoSlider.setValue ((double) snapshot.tempo, juce::dontSendNotification);
+
+    const auto total = mixer.getTotalLengthSamples();
+    playStartSample = juce::jlimit<juce::int64> (0, juce::jmax<juce::int64> (0, total), snapshot.playStart);
+    mixer.setPlayStartSample (playStartSample);
+    syncCountInSettingsToEngine();
+    applyPlayStartToRows();
+    applyBeatGridToRows();
+
+    if (snapshot.loopStart >= 0 && snapshot.loopEnd > snapshot.loopStart)
+        mixer.setRange (snapshot.loopStart, snapshot.loopEnd);
+    else
+        mixer.clearRange();
+
+    const auto hasSelection = mixer.hasRange();
+    const auto rangeStartSample = mixer.getRangeStart();
+    const auto rangeEndSample = mixer.getRangeEnd();
+
+    const auto numTracks = mixer.getNumTracks();
+
+    for (int i = 0; i < numTracks; ++i)
+    {
+        if (auto* track = mixer.getTrack (i))
+        {
+            const auto it = snapshot.tracks.find (track->name);
+
+            if (it == snapshot.tracks.end())
+                continue;
+
+            track->volume.store (it->second.volume);
+            track->mute.store (it->second.mute);
+            track->solo.store (it->second.solo);
+            track->setVolumeKeys (it->second.volumeKeys);
+        }
+    }
+
+    for (auto& row : rows)
+    {
+        row->refreshControlsFromTrack();
+        row->getWaveform().clearVolumeKeySelection();
+        row->getWaveform().setSelection (hasSelection, rangeStartSample, rangeEndSample);
+        row->getWaveform().repaint();
+    }
+
+    updateAudibility();
+    applyingMix = false;
+    scheduleConfigSave();
+    menuItemsChanged();
+}
+
+void MainComponent::beginMixEdit()
+{
+    if (applyingMix || mixBeforeEdit.has_value())
+        return;
+
+    mixBeforeEdit = captureMix();
+}
+
+void MainComponent::endMixEdit (const juce::String& name)
+{
+    if (applyingMix || ! mixBeforeEdit.has_value())
+        return;
+
+    auto before = std::move (*mixBeforeEdit);
+    mixBeforeEdit.reset();
+    auto after = captureMix();
+
+    if (sameMix (before, after))
+        return;
+
+    auto undoName = name;
+
+    if (name == "Waveform")
+    {
+        if (before.loopStart != after.loopStart || before.loopEnd != after.loopEnd)
+            undoName = "Loop";
+        else if (before.playStart != after.playStart)
+            undoName = "Play Start";
+    }
+
+    undoManager.beginNewTransaction (undoName);
+    undoManager.perform (new MixUndoAction (*this, std::move (before), std::move (after)), undoName);
+    menuItemsChanged();
+}
+
+void MainComponent::performUndo()
+{
+    if (mixBeforeEdit.has_value())
+        endMixEdit ("Edit");
+
+    undoManager.undo();
+    menuItemsChanged();
+}
+
+void MainComponent::performRedo()
+{
+    undoManager.redo();
+    menuItemsChanged();
+}
+
+void MainComponent::clearUndoHistory()
+{
+    mixBeforeEdit.reset();
+    sliderEditOpen = false;
+    undoManager.clearUndoHistory();
+    menuItemsChanged();
+}
+
 void MainComponent::clearVolumeKeySelections (WaveformComponent* keep)
 {
     for (auto& row : rows)
@@ -868,6 +1185,7 @@ void MainComponent::swapSoloAndMute()
 {
     // Soloed tracks become muted and muted tracks become soloed, flipping between
     // "hear only these" and "hear everything but these". Tracks with neither are left alone.
+    beginMixEdit();
     auto changed = false;
 
     for (auto& row : rows)
@@ -889,13 +1207,17 @@ void MainComponent::swapSoloAndMute()
     }
 
     if (! changed)
+    {
+        endMixEdit ("Swap Solo and Mute");
         return;
+    }
 
     for (auto& row : rows)
         row->refreshControlsFromTrack();
 
     updateAudibility();
     scheduleConfigSave();
+    endMixEdit ("Swap Solo and Mute");
 }
 
 void MainComponent::updateAudibility()
@@ -994,6 +1316,7 @@ void MainComponent::goToPlaybackStart()
         mixer.setPositionSamples (playStartSample);
 
     lastDisplayedPlayhead = -1;
+    scrollToShowSample (juce::jmin (playStartSample, mixer.getPositionSamples()));
 
     if (playbackFollowActive)
         recapturePlaybackFollowAnchor();
@@ -1003,12 +1326,14 @@ void MainComponent::goToPlaybackStart()
 
 void MainComponent::clearInOutPoints()
 {
+    beginMixEdit();
     mixer.clearRange();
 
     for (auto& row : rows)
         row->getWaveform().setSelection (false, 0, 0);
 
     scheduleConfigSave();
+    endMixEdit ("Clear Loop");
 }
 
 void MainComponent::toggleFullscreen()
@@ -1445,7 +1770,9 @@ void MainComponent::nudgeLoopInPoint (juce::int64 deltaSamples)
 
     const auto outPoint = mixer.getRangeEnd();
     const auto nudgedIn = juce::jlimit<juce::int64> (0, outPoint - 2, mixer.getRangeStart() + deltaSamples);
+    beginMixEdit();
     setRangeFromWaveform (nudgedIn, outPoint);
+    endMixEdit ("Loop");
 }
 
 void MainComponent::nudgeLoopOutPoint (juce::int64 deltaSamples)
@@ -1456,7 +1783,9 @@ void MainComponent::nudgeLoopOutPoint (juce::int64 deltaSamples)
     const auto inPoint = mixer.getRangeStart();
     const auto total = mixer.getTotalLengthSamples();
     const auto nudgedOut = juce::jlimit<juce::int64> (inPoint + 2, total, mixer.getRangeEnd() + deltaSamples);
+    beginMixEdit();
     setRangeFromWaveform (inPoint, nudgedOut);
+    endMixEdit ("Loop");
 }
 
 void MainComponent::resetTimelineView()
@@ -1495,6 +1824,21 @@ void MainComponent::zoomTimeline (juce::int64 anchorSample, double factor)
 
     viewStart = (juce::int64) std::llround (newStart);
     viewLength = (juce::int64) std::llround (newLength);
+    applyTimelineViewToRows();
+    scheduleConfigSave();
+}
+
+void MainComponent::scrollToShowSample (juce::int64 sample)
+{
+    const auto total = mixer.getTotalLengthSamples();
+
+    if (total <= 0 || viewLength <= 0 || viewLength >= total)
+        return;
+
+    if (sample >= viewStart && sample < viewStart + viewLength)
+        return;
+
+    viewStart = juce::jlimit<juce::int64> (0, total - viewLength, sample - viewLength / 4);
     applyTimelineViewToRows();
     scheduleConfigSave();
 }

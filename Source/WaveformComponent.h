@@ -46,6 +46,9 @@ public:
     std::function<void()> onVolumeKeySelected;
     /** The track's volume keys were added, moved or deleted. */
     std::function<void()> onVolumeKeysChanged;
+    /** Fired around a volume-key gesture, for undo. */
+    std::function<void()> onVolumeKeyEditStart;
+    std::function<void()> onVolumeKeyEditEnd;
 
     bool hasSelectedVolumeKey() const noexcept { return selectedKey >= 0; }
     void clearVolumeKeySelection();

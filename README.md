@@ -45,10 +45,14 @@ Built with C++17 and [JUCE](https://juce.com).
 | `T` | Swap solo and mute: every soloed track becomes muted and every muted track becomes soloed. Tracks with neither are left alone, and nothing happens if no track is soloed or muted. Handy for flipping between hearing only one instrument and hearing everything except it. |
 | `F` | Toggle full screen |
 | `Delete` | Delete the selected volume key |
+| `Cmd` + `Z` | Undo the last mix edit |
+| `Cmd` + `Shift` + `Z` or `Cmd` + `Y` | Redo |
 | `Option` + `Left` / `Right` | Nudge the loop **in** point earlier / later |
 | `Cmd` or `Ctrl` + `Left` / `Right` | Nudge the loop **out** point earlier / later |
 
 Nudges move by one pixel at the current zoom level, so zooming in gives finer control. Plain arrow keys are left alone so a focused slider or number box keeps its normal behavior.
+
+Undo covers mute, solo, track volume, volume keys, the `T` swap, loop in/out points (including clearing and nudging them), the play-start marker, speed, and the count-in controls. A drag or a slider move is one step. Moving the playhead, zooming, panning and full screen are not undone. Opening a folder starts a fresh undo history. While a number box has keyboard focus, `Cmd` + `Z` undoes the text you are typing instead.
 
 ## Mouse and trackpad
 
@@ -87,6 +91,7 @@ Other controls:
 ## Menus
 
 - **File**: Open Directory..., Open Recent, Browse Roots, Root Folders..., Export...
+- **Edit**: Undo, Redo
 - **View**: Full Screen
 - **Audio**: System Default, plus every available output device. The choice is remembered; "System Default" follows whatever macOS is using.
 - **Help**: Audio Mixer Help opens a window with the key, mouse and control reference.

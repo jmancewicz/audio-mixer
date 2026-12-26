@@ -11,8 +11,12 @@
 #include "TrackRowComponent.h"
 #include "TransportIconButton.h"
 
+#include <map>
+#include <optional>
+
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_data_structures/juce_data_structures.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 
 class MainComponent final : public juce::Component,
@@ -33,6 +37,29 @@ public:
     juce::PopupMenu getMenuForIndex (int topLevelMenuIndex, const juce::String& menuName) override;
     void menuItemSelected (int menuItemID, int topLevelMenuIndex) override;
 
+    /** Everything an undo step restores. View, playhead and transport are left out. */
+    struct MixSnapshot
+    {
+        struct TrackState
+        {
+            float volume = 1.0f;
+            bool mute = false;
+            bool solo = false;
+            VolumeKeys volumeKeys;
+        };
+
+        double speed = 1.0;
+        bool countInEnabled = false;
+        int countIn = 0;
+        int tempo = 120;
+        juce::int64 loopStart = -1;
+        juce::int64 loopEnd = -1;
+        juce::int64 playStart = 0;
+        std::map<juce::String, TrackState> tracks;
+    };
+
+    void applyMix (const MixSnapshot&);
+
 private:
     enum CommandIDs
     {
@@ -48,11 +75,15 @@ private:
         outputDeviceSystemDefaultCmd = 300,
         outputDeviceBase = 301,
         outputDeviceEnd = 399,
-        showHelpCmd = 400
+        showHelpCmd = 400,
+        undoCmd = 500,
+        redoCmd
     };
 
     void timerCallback() override;
     void sliderValueChanged (juce::Slider*) override;
+    void sliderDragStarted (juce::Slider*) override;
+    void sliderDragEnded (juce::Slider*) override;
     using Component::keyPressed;
     bool keyPressed (const juce::KeyPress& key, juce::Component* originatingComponent) override;
     void changeListenerCallback (juce::ChangeBroadcaster* source) override;
@@ -65,6 +96,11 @@ private:
     void resetPlaybackSettingsToDefaults();
     void saveConfig();
     void scheduleConfigSave();
+    void beginMixEdit();
+    void endMixEdit (const juce::String& name);
+    void performUndo();
+    void performRedo();
+    void clearUndoHistory();
     void updateAudibility();
     void swapSoloAndMute();
     /** Deselects volume keys in every waveform except `keep` (may be null). */
@@ -98,6 +134,8 @@ private:
     void applyTimelineViewToRows();
     void zoomTimeline (juce::int64 anchorSample, double factor);
     void panTimeline (juce::int64 deltaSamples);
+    /** Scrolls so an off-screen sample sits a quarter of the way into the view. */
+    void scrollToShowSample (juce::int64 sample);
     void beginPlaybackFollow();
     void endPlaybackFollow();
     void beginWaveformInteraction();
@@ -114,6 +152,13 @@ private:
     void selectOutputDeviceFromMenu (int menuItemID);
     void scheduleAudioOutputReconcile();
     void reconcileAudioOutputDevice();
+
+    MixSnapshot captureMix() const;
+
+    juce::UndoManager undoManager;
+    std::optional<MixSnapshot> mixBeforeEdit;
+    bool applyingMix = false;
+    bool sliderEditOpen = false;
 
     juce::AudioDeviceManager deviceManager;
     juce::AudioFormatManager formatManager;

@@ -19,6 +19,10 @@ public:
                              "hearing everything except it." },
                       { "F", "Toggle full screen." },
                       { "Delete", "Delete the selected volume key." },
+                      { "Cmd + Z", "Undo the last mix edit: mute, solo, volume, volume keys, loop, "
+                                   "play-start marker, speed or count-in. A drag or slider move is one step. "
+                                   "While a number box is focused, this undoes the text being typed." },
+                      { "Cmd + Shift + Z", "Redo. Cmd + Y also redoes." },
                       { "Option + Left / Right", "Nudge the loop in point earlier / later." },
                       { "Cmd or Ctrl + Left / Right", "Nudge the loop out point earlier / later." } },
                     "Nudges move by one pixel at the current zoom level, so zooming in gives finer control. "
@@ -55,6 +59,7 @@ public:
                                 "(writes the current mix from start to end as a WAV file. With loop in and out "
                                 "points it exports that range. Otherwise it starts at the play-start marker and "
                                 "includes the count-in when that is on)." },
+                      { "Edit", "Undo and Redo." },
                       { "View", "Full Screen." },
                       { "Audio", "Choose the output device. System Default follows whatever macOS is using." },
                       { "Help", "Shows this window." } });

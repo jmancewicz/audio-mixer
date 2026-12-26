@@ -460,6 +460,9 @@ void WaveformComponent::mouseDown (const juce::MouseEvent& event)
 
     if (const auto hit = findVolumeKeyAt (event.position); hit >= 0)
     {
+        if (onVolumeKeyEditStart != nullptr)
+            onVolumeKeyEditStart();
+
         draggedKey = hit;
         selectVolumeKey (hit);
         return;
@@ -467,6 +470,9 @@ void WaveformComponent::mouseDown (const juce::MouseEvent& event)
 
     if (event.mods.isCtrlDown())
     {
+        if (onVolumeKeyEditStart != nullptr)
+            onVolumeKeyEditStart();
+
         auto keys = track->getVolumeKeys();
         const VolumeKey key { juce::jlimit<juce::int64> (0, timelineLength, xToSample (event.position.x)),
                               yToVolume (event.position.y) };
@@ -541,6 +547,10 @@ void WaveformComponent::mouseUp (const juce::MouseEvent& event)
 
         draggedKey = -1;
         draggedKeyMoved = false;
+
+        if (onVolumeKeyEditEnd != nullptr)
+            onVolumeKeyEditEnd();
+
         return;
     }
 

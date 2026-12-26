@@ -77,24 +77,62 @@ void TrackRowComponent::resized()
 
 void TrackRowComponent::sliderValueChanged (juce::Slider* slider)
 {
-    if (slider == &volumeSlider)
-    {
-        track.volume.store ((float) volumeSlider.getValue());
+    if (slider != &volumeSlider)
+        return;
 
-        if (onSettingsChanged != nullptr)
-            onSettingsChanged();
-    }
+    // A typed value arrives without a drag, so it is its own undo step.
+    const auto typed = ! volumeEditOpen;
+
+    if (typed && onEditStart != nullptr)
+        onEditStart();
+
+    track.volume.store ((float) volumeSlider.getValue());
+
+    if (onSettingsChanged != nullptr)
+        onSettingsChanged();
+
+    if (typed && onEditEnd != nullptr)
+        onEditEnd ("Volume");
+}
+
+void TrackRowComponent::sliderDragStarted (juce::Slider* slider)
+{
+    if (slider != &volumeSlider)
+        return;
+
+    volumeEditOpen = true;
+
+    if (onEditStart != nullptr)
+        onEditStart();
+}
+
+void TrackRowComponent::sliderDragEnded (juce::Slider* slider)
+{
+    if (slider != &volumeSlider || ! volumeEditOpen)
+        return;
+
+    volumeEditOpen = false;
+
+    if (onEditEnd != nullptr)
+        onEditEnd ("Volume");
 }
 
 void TrackRowComponent::buttonClicked (juce::Button* button)
 {
+    if (button != &muteButton && button != &soloButton)
+        return;
+
+    if (onEditStart != nullptr)
+        onEditStart();
+
     if (button == &muteButton)
         track.mute.store (muteButton.getToggleState());
-    else if (button == &soloButton)
-        track.solo.store (soloButton.getToggleState());
     else
-        return;
+        track.solo.store (soloButton.getToggleState());
 
     if (onSettingsChanged != nullptr)
         onSettingsChanged();
+
+    if (onEditEnd != nullptr)
+        onEditEnd (button == &muteButton ? "Mute" : "Solo");
 }
