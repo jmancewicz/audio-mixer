@@ -16,7 +16,7 @@ Built with C++17 and [JUCE](https://juce.com).
 - **Play-start marker**: a green marker that "go to start" jumps to, and that the count-in leads into. Faded green lines to the left of the marker show the count-in beats.
 - **Count-in**: a box you can switch on or off, with a configurable number of beats (0 to 32) at a tempo of 1 to 720 BPM, with a flashing LED and a beep. The track plays during the count-in, starting far enough before the play-start marker that the marker lands on beat count + 1, so a pickup before the first beat is heard.
 - **Zoom and pan** the shared timeline.
-- **Export**: writes the current mix as playback would sound, from start to end, to a WAV file. With loop in and out points, it exports the range between them. Otherwise it runs from the play-start marker to the end, and includes the count-in, with any pickup, when count-in is on. Mute, solo, volume and playback speed are applied.
+- **Export**: writes the current mix as playback would sound, from start to end, to a WAV file. With loop in and out points, it exports the range between them. Otherwise it runs from the play-start marker to the end, and includes the count-in, with any pickup, when count-in is on. Mute, solo, volume, normalize, master gain and playback speed are applied.
 - **Output device selection** from the Audio menu, with automatic reconnect after sleep/wake and when the system default output changes.
 - **Per-folder memory**: mix, loop, play-start, zoom, count-in and tempo are saved with the audio.
 
@@ -40,7 +40,7 @@ Built with C++17 and [JUCE](https://juce.com).
 | Key | Action |
 | --- | --- |
 | `Space` | Play / pause |
-| `Return` | Go to the play-start marker. If audio is already playing and the count-in is on, the count-in plays, with the track audio underneath, and the marker is reached when the count finishes. |
+| `,` | Go to the play-start marker. If audio is already playing and the count-in is on, the count-in plays, with the track audio underneath, and the marker is reached when the count finishes. |
 | `C` | Clear the loop in/out points |
 | `T` | Swap solo and mute: every soloed track becomes muted and every muted track becomes soloed. Tracks with neither are left alone, and nothing happens if no track is soloed or muted. Handy for flipping between hearing only one instrument and hearing everything except it. |
 | `F` | Toggle full screen |
@@ -52,7 +52,7 @@ Built with C++17 and [JUCE](https://juce.com).
 
 Nudges move by one pixel at the current zoom level, so zooming in gives finer control. Plain arrow keys are left alone so a focused slider or number box keeps its normal behavior.
 
-Undo covers mute, solo, track volume, volume keys, the `T` swap, loop in/out points (including clearing and nudging them), the play-start marker, speed, and the count-in controls. A drag or a slider move is one step. Moving the playhead, zooming, panning and full screen are not undone. Opening a folder starts a fresh undo history. While a number box has keyboard focus, `Cmd` + `Z` undoes the text you are typing instead.
+Undo covers mute, solo, track volume, volume keys, the `T` swap, loop in/out points (including clearing and nudging them), the play-start marker, speed, normalize, master gain, and the count-in controls. A drag or a slider move is one step. Moving the playhead, zooming, panning and full screen are not undone. Opening a folder starts a fresh undo history. While a number box has keyboard focus, `Cmd` + `Z` undoes the text you are typing instead.
 
 ## Mouse and trackpad
 
@@ -79,7 +79,9 @@ Other controls:
 
 | Control | Action |
 | --- | --- |
-| `|<` button | Go to the play-start marker (same as `Return`) |
+| `|<` button | Go to the play-start marker (same as `,`) |
+| Normalize | When checked, scales every track, muted or not, so the loudest sample reaches full scale. Unchecking restores the previous levels. Saved with the folder. |
+| Gain knob | Master gain from 0.00 to 2.00, applied after track volume and normalize. Double-click to reset to 1.00. Saved with the folder. |
 | Play / Pause button | Same as `Space` |
 | `M` / `S` buttons | Mute / solo a track |
 | Volume box | Track volume (type a value or drag) |
@@ -115,7 +117,7 @@ If your projects live under a few parent folders (for example `~/Music/Logic` or
 
 ## Count-in and the play-start marker
 
-The count-in plays only when playback begins with the playhead sitting on the play-start marker (or when you press `Return` during playback). The track audio plays during those beats, from far enough before the marker that the marker is reached on the beat after the last count. That way a pickup before the first beat is heard in time. The count-in stays entirely before the start marker. If the count-in begins before the start of the audio, that part stays silent until the audio is reached. Starting play from anywhere else just plays. When the song reaches the end and no loop is set, it restarts from the play-start marker, including the count-in. With a loop set, playback loops as usual.
+The count-in plays only when playback begins with the playhead sitting on the play-start marker (or when you press `,` during playback). The track audio plays during those beats, from far enough before the marker that the marker is reached on the beat after the last count. That way a pickup before the first beat is heard in time. The count-in stays entirely before the start marker. If the count-in begins before the start of the audio, that part stays silent until the audio is reached. Starting play from anywhere else just plays. When the song reaches the end and no loop is set, it restarts from the play-start marker, including the count-in. With a loop set, playback loops as usual.
 
 On startup the playhead is placed at the loop in-point if a loop was saved, otherwise at the play-start marker.
 

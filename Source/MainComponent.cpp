@@ -8,7 +8,7 @@ namespace
     const char* recentDirectoriesKey = "recentDirectories";
     /** Empty value means follow the OS default output device. */
     const char* outputDeviceNameKey = "outputDeviceName";
-    constexpr int transportBarHeight = 56;
+    constexpr int transportBarHeight = 68;
     constexpr int trackRowHeight = 110;
     constexpr int uiTimerHz = 30;
 
@@ -33,6 +33,8 @@ namespace
             || a.loopStart != b.loopStart
             || a.loopEnd != b.loopEnd
             || a.playStart != b.playStart
+            || a.normalize != b.normalize
+            || ! juce::exactlyEqual (a.masterGain, b.masterGain)
             || a.tracks.size() != b.tracks.size())
             return false;
 
@@ -96,7 +98,7 @@ MainComponent::MainComponent()
     directoryLabel.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (directoryLabel);
 
-    goToStartButton.setTooltip ("Go to play-start marker");
+    goToStartButton.setTooltip ("Go to play-start marker (,)");
     goToStartButton.onClick = [this] { goToPlaybackStart(); };
     addAndMakeVisible (goToStartButton);
 
@@ -138,6 +140,35 @@ MainComponent::MainComponent()
     speedSlider.setTooltip ("Playback speed");
     speedSlider.addListener (this);
     addAndMakeVisible (speedSlider);
+
+    normalizeButton.setColour (juce::ToggleButton::textColourId, juce::Colours::white);
+    normalizeButton.setTooltip ("Scale every track so the loudest sample reaches full scale");
+    normalizeButton.setWantsKeyboardFocus (false);
+    normalizeButton.setMouseClickGrabsKeyboardFocus (false);
+    normalizeButton.onClick = [this]
+    {
+        beginMixEdit();
+        measureNormalizeGain();
+        applyNormalize();
+        logNormalizeValues();
+        scheduleConfigSave();
+        endMixEdit ("Normalize");
+    };
+    addAndMakeVisible (normalizeButton);
+
+    masterGainLabel.setJustificationType (juce::Justification::centredRight);
+    masterGainLabel.setColour (juce::Label::textColourId, juce::Colours::white);
+    addAndMakeVisible (masterGainLabel);
+
+    masterGainSlider.setRange (0.0, 2.0, 0.01);
+    masterGainSlider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    masterGainSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 20);
+    masterGainSlider.setNumDecimalPlacesToDisplay (2);
+    masterGainSlider.setDoubleClickReturnValue (true, 1.0);
+    masterGainSlider.setValue (1.0, juce::dontSendNotification);
+    masterGainSlider.setTooltip ("Master gain, 0.00 to 2.00. Double-click to reset to 1.00.");
+    masterGainSlider.addListener (this);
+    addAndMakeVisible (masterGainSlider);
 
     statusLabel.setJustificationType (juce::Justification::centredRight);
     statusLabel.setColour (juce::Label::textColourId, juce::Colour (0xffaaaaaa));
@@ -194,6 +225,7 @@ MainComponent::~MainComponent()
     countInPanel.countSlider.removeListener (this);
     countInPanel.tempoSlider.removeListener (this);
     speedSlider.removeListener (this);
+    masterGainSlider.removeListener (this);
     removeKeyListener (this);
 
    #if JUCE_MAC
@@ -225,6 +257,11 @@ void MainComponent::resized()
     speedLabel.setBounds (transport.removeFromLeft (48));
     speedSlider.setBounds (transport.removeFromLeft (160));
     transport.removeFromLeft (12);
+    normalizeButton.setBounds (transport.removeFromLeft (108));
+    transport.removeFromLeft (8);
+    masterGainLabel.setBounds (transport.removeFromLeft (40));
+    masterGainSlider.setBounds (transport.removeFromLeft (108));
+    transport.removeFromLeft (8);
 
     statusLabel.setBounds (transport.removeFromRight (180));
     transport.removeFromRight (8);
@@ -525,6 +562,7 @@ void MainComponent::reconcileAudioOutputDevice()
 void MainComponent::sliderValueChanged (juce::Slider* slider)
 {
     const auto edited = slider == &speedSlider
+                     || slider == &masterGainSlider
                      || slider == &countInPanel.countSlider
                      || slider == &countInPanel.tempoSlider;
 
@@ -541,6 +579,11 @@ void MainComponent::sliderValueChanged (juce::Slider* slider)
         mixer.setSpeed (speedSlider.getValue());
         scheduleConfigSave();
     }
+    else if (slider == &masterGainSlider)
+    {
+        mixer.setMasterGain ((float) masterGainSlider.getValue());
+        scheduleConfigSave();
+    }
     else
     {
         syncCountInSettingsToEngine();
@@ -550,12 +593,14 @@ void MainComponent::sliderValueChanged (juce::Slider* slider)
 
     if (typed)
         endMixEdit (slider == &speedSlider ? "Speed"
+                    : slider == &masterGainSlider ? "Master Gain"
                     : slider == &countInPanel.countSlider ? "Count" : "Tempo");
 }
 
 void MainComponent::sliderDragStarted (juce::Slider* slider)
 {
-    if (slider != &speedSlider && slider != &countInPanel.countSlider && slider != &countInPanel.tempoSlider)
+    if (slider != &speedSlider && slider != &masterGainSlider
+        && slider != &countInPanel.countSlider && slider != &countInPanel.tempoSlider)
         return;
 
     sliderEditOpen = true;
@@ -567,11 +612,13 @@ void MainComponent::sliderDragEnded (juce::Slider* slider)
     if (! sliderEditOpen)
         return;
 
-    if (slider != &speedSlider && slider != &countInPanel.countSlider && slider != &countInPanel.tempoSlider)
+    if (slider != &speedSlider && slider != &masterGainSlider
+        && slider != &countInPanel.countSlider && slider != &countInPanel.tempoSlider)
         return;
 
     sliderEditOpen = false;
     endMixEdit (slider == &speedSlider ? "Speed"
+                : slider == &masterGainSlider ? "Master Gain"
                 : slider == &countInPanel.countSlider ? "Count" : "Tempo");
 }
 
@@ -609,8 +656,11 @@ bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
         return true;
     }
 
-    if (key == juce::KeyPress::returnKey)
+    if (key.getTextCharacter() == ',')
     {
+        if (dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr)
+            return false;
+
         goToPlaybackStart();
         return true;
     }
@@ -748,6 +798,8 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
     {
         mixer.clearTracks();
         resetPlaybackSettingsToDefaults();
+        measureNormalizeGain();
+        applyNormalize();
         rebuildTrackUI();
         clearUndoHistory();
         directoryLabel.setText (currentDirectory.getFullPathName(), juce::dontSendNotification);
@@ -788,12 +840,18 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
             mixer.clearRange();
 
         wantFullscreen = config.fullscreen;
+        setNormalizeEnabled (config.normalize);
+        masterGainSlider.setValue (config.masterGain, juce::dontSendNotification);
+        mixer.setMasterGain ((float) masterGainSlider.getValue());
     }
     else
     {
         // No saved mix for this folder: start from a clean default state.
         resetPlaybackSettingsToDefaults();
     }
+
+    measureNormalizeGain();
+    applyNormalize();
 
     syncCountInSettingsToEngine();
     mixer.setPlayStartSample (playStartSample);
@@ -956,6 +1014,9 @@ void MainComponent::resetPlaybackSettingsToDefaults()
     countInPanel.countSlider.setValue (0.0, juce::dontSendNotification);
     countInPanel.tempoSlider.setValue (120.0, juce::dontSendNotification);
     playStartSample = 0;
+    setNormalizeEnabled (false);
+    masterGainSlider.setValue (1.0, juce::dontSendNotification);
+    mixer.setMasterGain (1.0f);
     syncCountInSettingsToEngine();
     mixer.setPlayStartSample (playStartSample);
     resetTimelineView();
@@ -989,6 +1050,8 @@ void MainComponent::saveConfig()
     config.countIn = juce::jmax (0, (int) std::lround (countInPanel.countSlider.getValue()));
     config.tempo = juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue()));
     config.playStart = playStartSample;
+    config.normalize = normalizeButton.getToggleState();
+    config.masterGain = masterGainSlider.getValue();
 
     if (mixer.hasRange())
     {
@@ -1033,6 +1096,8 @@ MainComponent::MixSnapshot MainComponent::captureMix() const
     snapshot.countIn = juce::jmax (0, (int) std::lround (countInPanel.countSlider.getValue()));
     snapshot.tempo = juce::jlimit (1, 720, (int) std::lround (countInPanel.tempoSlider.getValue()));
     snapshot.playStart = playStartSample;
+    snapshot.normalize = normalizeButton.getToggleState();
+    snapshot.masterGain = masterGainSlider.getValue();
 
     if (mixer.hasRange())
     {
@@ -1067,6 +1132,10 @@ void MainComponent::applyMix (const MixSnapshot& snapshot)
     countInPanel.setCountInEnabled (snapshot.countInEnabled);
     countInPanel.countSlider.setValue ((double) snapshot.countIn, juce::dontSendNotification);
     countInPanel.tempoSlider.setValue ((double) snapshot.tempo, juce::dontSendNotification);
+    setNormalizeEnabled (snapshot.normalize);
+    applyNormalize();
+    masterGainSlider.setValue (snapshot.masterGain, juce::dontSendNotification);
+    mixer.setMasterGain ((float) masterGainSlider.getValue());
 
     const auto total = mixer.getTotalLengthSamples();
     playStartSample = juce::jlimit<juce::int64> (0, juce::jmax<juce::int64> (0, total), snapshot.playStart);
@@ -1302,6 +1371,110 @@ void MainComponent::togglePlayback()
         beginPlaybackFollow();
 
     refreshTransportUI();
+}
+
+void MainComponent::measureNormalizeGain()
+{
+    auto lowest = 0.0f;
+    auto highest = 0.0f;
+    auto anySample = false;
+    auto loudestPeak = -1.0f;
+    normalizeLoudestTrack.clear();
+    const auto numTracks = mixer.getNumTracks();
+
+    for (int i = 0; i < numTracks; ++i)
+    {
+        auto* track = mixer.getTrack (i);
+
+        if (track == nullptr)
+            continue;
+
+        // Muted tracks count too, so the scale does not change when mute changes.
+        auto trackLowest = 0.0f;
+        auto trackHighest = 0.0f;
+        auto trackHasSample = false;
+
+        for (int channel = 0; channel < track->audio.getNumChannels(); ++channel)
+        {
+            if (track->audio.getNumSamples() <= 0)
+                continue;
+
+            const auto range = track->audio.findMinMax (channel, 0, track->audio.getNumSamples());
+
+            if (! trackHasSample)
+            {
+                trackLowest = range.getStart();
+                trackHighest = range.getEnd();
+                trackHasSample = true;
+            }
+            else
+            {
+                trackLowest = juce::jmin (trackLowest, range.getStart());
+                trackHighest = juce::jmax (trackHighest, range.getEnd());
+            }
+        }
+
+        if (! trackHasSample)
+            continue;
+
+        if (! anySample)
+        {
+            lowest = trackLowest;
+            highest = trackHighest;
+            anySample = true;
+        }
+        else
+        {
+            lowest = juce::jmin (lowest, trackLowest);
+            highest = juce::jmax (highest, trackHighest);
+        }
+
+        const auto trackPeak = juce::jmax (-trackLowest, trackHighest);
+
+        if (trackPeak > loudestPeak)
+        {
+            loudestPeak = trackPeak;
+            normalizeLoudestTrack = track->displayName.isNotEmpty() ? track->displayName : track->name;
+        }
+    }
+
+    // Decoded samples are floats whose full-scale magnitude is 1.
+    constexpr auto fullScale = 1.0f;
+    normalizeMin = lowest;
+    normalizeMax = highest;
+    const auto peak = juce::jmax (-lowest, highest);
+    normalizeGain = peak > 0.0f ? fullScale / peak : 1.0f;
+}
+
+void MainComponent::logNormalizeValues()
+{
+    // Float samples use 1 as the maximum of the sample type.
+    constexpr auto typeMax = 1.0f;
+    // On macOS, userApplicationDataDirectory is ~/Library, not Application Support.
+    const auto folder = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                            .getChildFile ("Application Support")
+                            .getChildFile ("Audio Mixer");
+    folder.createDirectory();
+    const auto line = juce::Time::getCurrentTime().toString (true, true, true, true)
+                    + "  normalize " + (normalizeButton.getToggleState() ? "on" : "off")
+                    + "  current min " + juce::String (normalizeMin, 6)
+                    + "  current max " + juce::String (normalizeMax, 6)
+                    + "  type max " + juce::String (typeMax, 6)
+                    + "  gain " + juce::String (mixer.getNormalizeGain(), 6)
+                    + "  loudest track " + (normalizeLoudestTrack.isNotEmpty() ? normalizeLoudestTrack : "(none)")
+                    + "\n";
+    folder.getChildFile ("Audio Mixer.log").appendText (line);
+}
+
+void MainComponent::applyNormalize()
+{
+    mixer.setNormalizeGain (normalizeButton.getToggleState() ? normalizeGain : 1.0f);
+}
+
+void MainComponent::setNormalizeEnabled (bool shouldNormalize)
+{
+    normalizeButton.setToggleState (shouldNormalize, juce::dontSendNotification);
+    applyNormalize();
 }
 
 void MainComponent::goToPlaybackStart()

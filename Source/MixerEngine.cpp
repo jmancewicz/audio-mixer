@@ -286,7 +286,7 @@ void MixerEngine::addTracksInto (float* const* outputChannelData,
 
     for (auto& track : tracks)
     {
-        const auto gain = track->volume.load();
+        const auto gain = track->volume.load() * normalizeGain.load() * masterGain.load();
         const auto audible = ! track->mute.load() && (! anySoloed || track->solo.load());
 
         if (! audible || gain <= 0.0f)

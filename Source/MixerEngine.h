@@ -132,6 +132,14 @@ public:
     void setSpeed (double newSpeed);
     double getSpeed() const noexcept { return speed.load(); }
 
+    /** Extra gain applied to every track, used by normalize. 1 leaves levels unchanged. */
+    void setNormalizeGain (float gain) { normalizeGain.store (gain); }
+    float getNormalizeGain() const noexcept { return normalizeGain.load(); }
+
+    /** Output gain applied to every track after volume and normalize. Range 0 to 2. */
+    void setMasterGain (float gain) { masterGain.store (juce::jlimit (0.0f, 2.0f, gain)); }
+    float getMasterGain() const noexcept { return masterGain.load(); }
+
     void setLooping (bool shouldLoop) { looping.store (shouldLoop); }
     bool isLooping() const noexcept { return looping.load(); }
 
@@ -206,6 +214,8 @@ private:
     std::atomic<double> playhead { 0.0 };
     std::atomic<bool> playing { false };
     std::atomic<double> speed { 1.0 };
+    std::atomic<float> normalizeGain { 1.0f };
+    std::atomic<float> masterGain { 1.0f };
     std::atomic<bool> looping { false };
 
     std::atomic<juce::int64> rangeStart { -1 };

@@ -10,7 +10,7 @@ public:
     {
         addSection ("Keyboard",
                     { { "Space", "Play / pause." },
-                      { "Return", "Go to the play-start marker. If audio is already playing and the count-in is on, "
+                      { ",", "Go to the play-start marker. If audio is already playing and the count-in is on, "
                                   "the count-in plays with the track audio underneath, and the marker is reached "
                                   "when the count finishes." },
                       { "C", "Clear the loop in/out points." },
@@ -20,7 +20,7 @@ public:
                       { "F", "Toggle full screen." },
                       { "Delete", "Delete the selected volume key." },
                       { "Cmd + Z", "Undo the last mix edit: mute, solo, volume, volume keys, loop, "
-                                   "play-start marker, speed or count-in. A drag or slider move is one step. "
+                                   "play-start marker, speed, normalize, master gain or count-in. A drag or slider move is one step. "
                                    "While a number box is focused, this undoes the text being typed." },
                       { "Cmd + Shift + Z", "Redo. Cmd + Y also redoes." },
                       { "Option + Left / Right", "Nudge the loop in point earlier / later." },
@@ -44,7 +44,11 @@ public:
                       { "Pinch", "Zoom in / out around the pointer." } });
 
         addSection ("Controls",
-                    { { "|< button", "Go to the play-start marker (same as Return)." },
+                    { { "|< button", "Go to the play-start marker (same as comma)." },
+                      { "Normalize", "When checked, scales every track, muted or not, so the loudest sample "
+                                     "reaches full scale. Unchecking restores the previous levels. Saved with the folder." },
+                      { "Gain", "Master gain from 0.00 to 2.00, applied after track volume and normalize. "
+                                "Double-click the knob to reset it to 1.00. Saved with the folder." },
                       { "Play / Pause button", "Same as Space." },
                       { "M / S buttons", "Mute / solo a track." },
                       { "Volume box", "Track volume. Type a value or drag." },
@@ -88,7 +92,7 @@ public:
         addSection ("Count-in and the play-start marker",
                     {},
                     "The count-in plays only when playback begins with the playhead on the play-start marker, "
-                    "or when you press Return during playback. The track plays during the count-in, starting "
+                    "or when you press comma during playback. The track plays during the count-in, starting "
                     "early enough that the marker lands on the beat after the last count, so a pickup before "
                     "the first beat is heard. The count-in stays before the marker. If it begins before the "
                     "start of the audio, that part is silent until the audio is reached. "

@@ -55,6 +55,8 @@ public:
         juce::int64 loopStart = -1;
         juce::int64 loopEnd = -1;
         juce::int64 playStart = 0;
+        bool normalize = false;
+        double masterGain = 1.0;
         std::map<juce::String, TrackState> tracks;
     };
 
@@ -144,6 +146,10 @@ private:
     void followPlayheadDuringPlayback (juce::int64 playheadSample);
     void togglePlayback();
     void goToPlaybackStart();
+    void measureNormalizeGain();
+    void applyNormalize();
+    void setNormalizeEnabled (bool shouldNormalize);
+    void logNormalizeValues();
     juce::int64 minimumVisibleSamples() const;
 
     juce::StringArray getOutputDeviceNames() const;
@@ -170,7 +176,17 @@ private:
     CountInPanel countInPanel;
     juce::Label speedLabel { {}, "Speed" };
     juce::Slider speedSlider;
+    juce::ToggleButton normalizeButton { "Normalize" };
+    juce::Label masterGainLabel { {}, "Gain" };
+    juce::Slider masterGainSlider;
     juce::Label statusLabel;
+
+    /** Gain that brings the loudest sample on any track to full scale. */
+    float normalizeGain = 1.0f;
+    float normalizeMin = 0.0f;
+    float normalizeMax = 0.0f;
+    /** Track whose sample is farthest from zero. */
+    juce::String normalizeLoudestTrack;
 
     juce::Viewport trackViewport;
     juce::Component trackList;
