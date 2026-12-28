@@ -1282,6 +1282,7 @@ void MainComponent::applyMix (const MixSnapshot& snapshot)
         row->getWaveform().repaint();
     }
 
+    updateScorePlayhead();
     updateAudibility();
     applyingMix = false;
     scheduleConfigSave();
@@ -1475,6 +1476,8 @@ void MainComponent::updateScorePlayhead()
 
     const auto rate = mixer.getProjectSampleRate() > 0.0 ? mixer.getProjectSampleRate() : 48000.0;
     scoreView.setPlayhead (mixer.getPositionSamples(), playStartSample, rate);
+    scoreView.setLoop (mixer.hasRange() ? juce::Range<juce::int64> (mixer.getRangeStart(), mixer.getRangeEnd())
+                                        : juce::Range<juce::int64>());
 }
 
 void MainComponent::handleScoreMeasureClick (ScoreMeasureAction action, int measure)
@@ -1691,6 +1694,7 @@ void MainComponent::clearInOutPoints()
     for (auto& row : rows)
         row->getWaveform().setSelection (false, 0, 0);
 
+    updateScorePlayhead();
     scheduleConfigSave();
     endMixEdit ("Clear Loop");
 }

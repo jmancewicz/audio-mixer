@@ -62,6 +62,7 @@ public:
                                  "The current measure is highlighted and kept in view, following repeats and numbered endings. "
                                  "Click a measure to move the playhead there, double-click one to loop it, "
                                  "and shift-click another to extend the loop through it. "
+                                 "Measures inside the loop are highlighted in blue. "
                                  "Drag the bar above the score to change how much of the window it uses." } });
 
         addSection ("Menus",

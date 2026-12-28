@@ -34,6 +34,15 @@ void ScorePagesComponent::setHighlightedMeasure (int measureIndex)
     repaint();
 }
 
+void ScorePagesComponent::setLoopCoverage (LoopCoverage coverage)
+{
+    if (loopCoverage == coverage)
+        return;
+
+    loopCoverage = std::move (coverage);
+    repaint();
+}
+
 juce::Rectangle<int> ScorePagesComponent::boundsOfMeasure (int measureIndex) const
 {
     if (pages == nullptr)
@@ -132,6 +141,27 @@ void ScorePagesComponent::paint (juce::Graphics& g)
     for (const auto& page : *pages)
     {
         g.drawImageAt (page.image, 0, y);
+
+        if (! loopCoverage.empty())
+        {
+            for (const auto& measure : page.measures)
+            {
+                const auto covered = loopCoverage.find (measure.index);
+
+                if (covered == loopCoverage.end() || measure.bounds.isEmpty())
+                    continue;
+
+                const auto box = measure.bounds.translated (0.0f, (float) y);
+                const auto region = box.withLeft (box.getX() + box.getWidth() * covered->second.getStart())
+                                       .withRight (box.getX() + box.getWidth() * covered->second.getEnd());
+
+                g.setColour (juce::Colour (0x553d8bfd));
+                g.fillRect (region);
+                g.setColour (juce::Colour (0xff3d8bfd));
+                g.fillRect (region.withHeight (2.0f));
+                g.fillRect (region.withTop (region.getBottom() - 2.0f));
+            }
+        }
 
         if (highlightedMeasure >= 0)
         {
@@ -259,6 +289,8 @@ void ScoreView::clearScore()
     alignmentMeasure = 0;
     highlightedMeasure = -1;
     havePlayhead = false;
+    loopRange = {};
+    pageList.setLoopCoverage ({});
     scoreFiles.clear();
     fileBox.clear (juce::dontSendNotification);
     partBox.clear (juce::dontSendNotification);
@@ -323,6 +355,77 @@ void ScoreView::setPlayhead (juce::int64 sample, juce::int64 alignmentSample, do
     const auto scoreTime = document.secondsAtMeasure (alignmentMeasure)
                          + (double) (sample - alignmentSample) / sampleRate;
     followMeasure (document.measureIndexAt (scoreTime));
+}
+
+void ScoreView::setLoop (juce::Range<juce::int64> loop)
+{
+    loopRange = loop;
+    updateLoopCoverage();
+}
+
+void ScoreView::updateLoopCoverage()
+{
+    ScorePagesComponent::LoopCoverage coverage;
+
+    if (! document.isLoaded() || ! havePlayhead || loopRange.isEmpty() || pages.empty())
+    {
+        pageList.setLoopCoverage ({});
+        return;
+    }
+
+    std::vector<int> shown;
+
+    for (const auto& page : pages)
+        for (const auto& box : page.measures)
+            shown.push_back (box.index);
+
+    std::sort (shown.begin(), shown.end());
+
+    if (shown.empty())
+    {
+        pageList.setLoopCoverage ({});
+        return;
+    }
+
+    const auto ownerOf = [&] (int measure)
+    {
+        const auto next = std::upper_bound (shown.begin(), shown.end(), measure);
+        return next == shown.begin() ? measure : *std::prev (next);
+    };
+
+    const auto& playback = document.getPlayback();
+
+    for (size_t i = 0; i < playback.size();)
+    {
+        const auto owner = ownerOf (playback[i].measure);
+        auto last = i;
+
+        while (last + 1 < playback.size()
+               && playback[last + 1].measure == playback[last].measure + 1
+               && ownerOf (playback[last + 1].measure) == owner)
+            ++last;
+
+        const juce::Range<juce::int64> span (sampleAt (playback[i].startSeconds),
+                                             sampleAt (playback[last].endSeconds));
+        const auto overlap = span.getIntersectionWith (loopRange);
+
+        if (! overlap.isEmpty())
+        {
+            const auto length = (double) span.getLength();
+            const juce::Range<float> fraction ((float) ((double) (overlap.getStart() - span.getStart()) / length),
+                                               (float) ((double) (overlap.getEnd() - span.getStart()) / length));
+            const auto existing = coverage.find (owner);
+
+            if (existing == coverage.end())
+                coverage.emplace (owner, fraction);
+            else
+                existing->second = existing->second.getUnionWith (fraction);
+        }
+
+        i = last + 1;
+    }
+
+    pageList.setLoopCoverage (std::move (coverage));
 }
 
 void ScoreView::paint (juce::Graphics& g)
@@ -408,6 +511,8 @@ void ScoreView::renderSelectedPart()
 
     if (havePlayhead)
         setPlayhead (lastSample, lastAlignmentSample, lastSampleRate);
+
+    updateLoopCoverage();
 }
 
 int ScoreView::shownMeasure (int measureIndex) const
