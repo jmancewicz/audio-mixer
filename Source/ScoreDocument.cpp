@@ -568,6 +568,193 @@ namespace
 
         return order;
     }
+
+    bool isPercussionPart (const juce::XmlElement* scorePart, const juce::XmlElement& part)
+    {
+        if (scorePart != nullptr)
+        {
+            for (auto* midi : scorePart->getChildWithTagNameIterator ("midi-instrument"))
+            {
+                if (midi->getChildByName ("midi-unpitched") != nullptr
+                    || midi->getChildElementAllSubText ("midi-channel", {}).trim() == "10")
+                    return true;
+            }
+
+            auto names = scorePart->getChildElementAllSubText ("part-name", {});
+
+            for (auto* instrument : scorePart->getChildWithTagNameIterator ("score-instrument"))
+            {
+                const auto sound = instrument->getChildElementAllSubText ("instrument-sound", {}).trim();
+
+                if (sound.startsWith ("drum.") || sound.startsWith ("metal.") || sound.startsWith ("wood."))
+                    return true;
+
+                names << " " << instrument->getChildElementAllSubText ("instrument-name", {});
+            }
+
+            for (const auto* word : { "drum", "percussion", "snare" })
+                if (names.containsIgnoreCase (word))
+                    return true;
+        }
+
+        for (auto* measure : part.getChildWithTagNameIterator ("measure"))
+        {
+            for (auto* child : measure->getChildIterator())
+            {
+                if (child->hasTagName ("note") && child->getChildByName ("unpitched") != nullptr)
+                    return true;
+
+                if (child->hasTagName ("attributes"))
+                    for (auto* clef : child->getChildWithTagNameIterator ("clef"))
+                        if (clef->getChildElementAllSubText ("sign", {}).trim() == "percussion")
+                            return true;
+            }
+        }
+
+        return false;
+    }
+
+    void removeChildren (juce::XmlElement& parent, const char* tag)
+    {
+        while (auto* child = parent.getChildByName (tag))
+            parent.removeChildElement (child, true);
+    }
+
+    void setChildText (juce::XmlElement& parent, const char* tag, const char* text)
+    {
+        auto* child = parent.getChildByName (tag);
+
+        if (child == nullptr)
+            child = parent.createNewChildElement (tag);
+
+        child->deleteAllTextElements();
+        child->addTextElement (text);
+    }
+
+    bool hasSlur (const juce::XmlElement& note, const char* type)
+    {
+        if (auto* notations = note.getChildByName ("notations"))
+            for (auto* slur : notations->getChildWithTagNameIterator ("slur"))
+                if (slur->getStringAttribute ("type") == type)
+                    return true;
+
+        return false;
+    }
+
+    void addSlur (juce::XmlElement& note, const char* type)
+    {
+        auto* notations = note.getChildByName ("notations");
+
+        if (notations == nullptr)
+            notations = note.createNewChildElement ("notations");
+
+        auto* slur = new juce::XmlElement ("slur");
+        slur->setAttribute ("type", type);
+        slur->setAttribute ("number", 16);
+        notations->prependChildElement (slur);
+    }
+
+    // Each event is one grace note or grace chord; the first element leads it.
+    using GraceGroup = std::vector<std::vector<juce::XmlElement*>>;
+
+    void engraveDrumOrnament (const GraceGroup& group, juce::XmlElement* principal)
+    {
+        const auto isFlam = group.size() == 1;
+
+        for (size_t i = 0; i < group.size(); ++i)
+        {
+            for (auto* note : group[i])
+            {
+                note->getChildByName ("grace")->setAttribute ("slash", isFlam ? "yes" : "no");
+                setChildText (*note, "type", isFlam ? "eighth" : "16th");
+                removeChildren (*note, "dot");
+                removeChildren (*note, "time-modification");
+                removeChildren (*note, "beam");
+
+                if (auto* notations = note->getChildByName ("notations"))
+                    removeChildren (*notations, "tuplet");
+            }
+
+            if (isFlam)
+                continue;
+
+            const auto* value = i == 0 ? "begin" : (i + 1 == group.size() ? "end" : "continue");
+            auto* lead = group[i].front();
+
+            for (int number = 1; number <= 2; ++number)
+            {
+                auto* beam = lead->createNewChildElement ("beam");
+                beam->setAttribute ("number", number);
+                beam->addTextElement (value);
+            }
+        }
+
+        auto* first = group.front().front();
+
+        if (principal == nullptr || principal->getChildByName ("rest") != nullptr)
+            return;
+
+        for (const auto& event : group)
+            for (auto* note : event)
+                if (hasSlur (*note, "start"))
+                    return;
+
+        addSlur (*first, "start");
+        addSlur (*principal, "stop");
+    }
+
+    // Guitar Pro and others export drum flams and ruffs as 32nd grace notes.
+    // Draw them conventionally: a slashed eighth for a flam and beamed
+    // sixteenths for a ruff, slurred into the note they ornament.
+    void engraveDrumOrnaments (juce::XmlElement& part)
+    {
+        for (auto* measure : part.getChildWithTagNameIterator ("measure"))
+        {
+            GraceGroup group;
+            juce::String voice;
+
+            for (auto* child : measure->getChildIterator())
+            {
+                if (child->hasTagName ("backup") || child->hasTagName ("forward"))
+                {
+                    if (! group.empty())
+                        engraveDrumOrnament (group, nullptr);
+
+                    group.clear();
+                    continue;
+                }
+
+                if (! child->hasTagName ("note"))
+                    continue;
+
+                const auto noteVoice = child->getChildElementAllSubText ("voice", "1").trim();
+
+                if (! group.empty() && noteVoice != voice)
+                {
+                    engraveDrumOrnament (group, nullptr);
+                    group.clear();
+                }
+
+                if (child->getChildByName ("grace") != nullptr)
+                {
+                    if (! group.empty() && child->getChildByName ("chord") != nullptr)
+                        group.back().push_back (child);
+                    else
+                        group.push_back ({ child });
+
+                    voice = noteVoice;
+                }
+                else if (! group.empty())
+                {
+                    engraveDrumOrnament (group, child);
+                    group.clear();
+                }
+            }
+
+            if (! group.empty())
+                engraveDrumOrnament (group, nullptr);
+        }
+    }
 }
 
 juce::Array<juce::File> ScoreDocument::findScores (const juce::File& directory)
@@ -615,6 +802,20 @@ juce::String ScoreDocument::musicXmlForPart (const juce::String& partId) const
         return {};
 
     auto copy = std::make_unique<juce::XmlElement> (*document);
+
+    for (auto* candidate : copy->getChildWithTagNameIterator ("part"))
+    {
+        if (candidate->getStringAttribute ("id") != partId)
+            continue;
+
+        auto* partList = copy->getChildByName ("part-list");
+        auto* scorePart = partList != nullptr ? partList->getChildByAttribute ("id", partId) : nullptr;
+
+        if (isPercussionPart (scorePart, *candidate))
+            engraveDrumOrnaments (*candidate);
+
+        break;
+    }
 
     if (auto* partList = copy->getChildByName ("part-list"))
     {

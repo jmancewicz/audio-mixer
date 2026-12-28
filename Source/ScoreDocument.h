@@ -39,7 +39,8 @@ public:
     const std::vector<ScoreMeasure>& getMeasures() const noexcept { return measures; }
 
     /** MusicXML containing only this part, for the engraver. The part name is
-        omitted so Verovio does not label the staff. Empty if the part is unknown. */
+        omitted so Verovio does not label the staff. Drum grace notes are drawn
+        as flams and ruffs. Empty if the part is unknown. */
     juce::String musicXmlForPart (const juce::String& partId) const;
 
     /** Measure index at a score time, or -1 when the time is outside the score. */
