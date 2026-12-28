@@ -44,13 +44,32 @@ namespace
         return nullptr;
     }
 
-    void collectMeasures (const juce::XmlElement& element, std::vector<const juce::XmlElement*>& measures)
+    void collectByClass (const juce::XmlElement& element, const juce::String& name,
+                         std::vector<const juce::XmlElement*>& found)
     {
-        if (classContains (element, "measure") && ! classContains (element, "bounding-box"))
-            measures.push_back (&element);
+        if (classContains (element, name) && ! classContains (element, "bounding-box"))
+            found.push_back (&element);
 
         for (auto* child : element.getChildIterator())
-            collectMeasures (*child, measures);
+            collectByClass (*child, name, found);
+    }
+
+    /** Gives every measure on one line of music the same top and bottom. */
+    void alignLine (std::vector<ScorePage::MeasureBox>& measures, size_t first)
+    {
+        juce::Rectangle<float> line;
+
+        for (auto i = first; i < measures.size(); ++i)
+            if (! measures[i].bounds.isEmpty())
+                line = line.isEmpty() ? measures[i].bounds : line.getUnion (measures[i].bounds);
+
+        for (auto i = first; i < measures.size(); ++i)
+        {
+            auto& bounds = measures[i].bounds;
+
+            if (! bounds.isEmpty())
+                bounds = bounds.withY (line.getY()).withHeight (line.getHeight());
+        }
     }
 
     void unionBoundingRects (const juce::XmlElement& element, juce::Rectangle<float>& box)
@@ -258,16 +277,28 @@ std::vector<ScorePage> ScoreRenderer::render (const juce::String& musicXml, int 
         if (xml != nullptr && page.image.isValid())
         {
             const auto map = mapFromSvg (*xml);
-            std::vector<const juce::XmlElement*> measures;
-            collectMeasures (*xml, measures);
+            std::vector<const juce::XmlElement*> systems;
+            collectByClass (*xml, "system", systems);
 
-            for (auto* measure : measures)
+            if (systems.empty())
+                systems.push_back (xml.get());
+
+            for (auto* system : systems)
             {
-                ScorePage::MeasureBox box;
-                box.index = measureIndexFromId (*measure, measureIndex);
-                measureIndex = box.index + 1;
-                box.bounds = toImageSpace (measureBox (*measure), map, raster.origin);
-                page.measures.push_back (box);
+                std::vector<const juce::XmlElement*> measures;
+                collectByClass (*system, "measure", measures);
+                const auto first = page.measures.size();
+
+                for (auto* measure : measures)
+                {
+                    ScorePage::MeasureBox box;
+                    box.index = measureIndexFromId (*measure, measureIndex);
+                    measureIndex = box.index + 1;
+                    box.bounds = toImageSpace (measureBox (*measure), map, raster.origin);
+                    page.measures.push_back (box);
+                }
+
+                alignLine (page.measures, first);
             }
         }
 

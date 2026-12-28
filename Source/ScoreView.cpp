@@ -155,9 +155,9 @@ void ScorePagesComponent::paint (juce::Graphics& g)
                 const auto region = box.withLeft (box.getX() + box.getWidth() * covered->second.getStart())
                                        .withRight (box.getX() + box.getWidth() * covered->second.getEnd());
 
-                g.setColour (juce::Colour (0x553d8bfd));
+                g.setColour (juce::Colour (0x66ffd479));
                 g.fillRect (region);
-                g.setColour (juce::Colour (0xff3d8bfd));
+                g.setColour (juce::Colour (0xffffd479));
                 g.fillRect (region.withHeight (2.0f));
                 g.fillRect (region.withTop (region.getBottom() - 2.0f));
             }
@@ -170,9 +170,9 @@ void ScorePagesComponent::paint (juce::Graphics& g)
                 if (measure.index != highlightedMeasure || measure.bounds.isEmpty())
                     continue;
 
-                g.setColour (juce::Colour (0x55ff9f43));
+                g.setColour (juce::Colour (0x553d8bfd));
                 g.fillRect (measure.bounds.translated (0.0f, (float) y));
-                g.setColour (juce::Colour (0xffff9f43));
+                g.setColour (juce::Colour (0xff3d8bfd));
                 g.drawRect (measure.bounds.translated (0.0f, (float) y), 2.0f);
             }
         }
