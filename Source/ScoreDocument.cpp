@@ -831,6 +831,105 @@ namespace
                 engraveDrumOrnament (group, nullptr);
         }
     }
+
+    void removeKeySignatures (juce::XmlElement& part)
+    {
+        for (auto* measure : part.getChildWithTagNameIterator ("measure"))
+            for (auto* attributes : measure->getChildWithTagNameIterator ("attributes"))
+                removeChildren (*attributes, "key");
+    }
+
+    juce::String annotationText (const juce::XmlElement& directionType)
+    {
+        juce::String text;
+
+        for (auto* child : directionType.getChildIterator())
+        {
+            if (child->isTextElement())
+                continue;
+
+            if (! child->hasTagName ("words") && ! child->hasTagName ("rehearsal"))
+                return {};
+
+            text << child->getAllSubText();
+        }
+
+        return text.trim();
+    }
+
+    // Guitar Pro can write the same annotation once for each voice or staff.
+    void removeRepeatedAnnotations (juce::XmlElement& part)
+    {
+        for (auto* measure : part.getChildWithTagNameIterator ("measure"))
+        {
+            std::vector<std::pair<double, juce::String>> seen;
+            std::vector<juce::XmlElement*> emptied;
+            double cursor = 0.0;
+
+            for (auto* child : measure->getChildIterator())
+            {
+                if (child->hasTagName ("note"))
+                {
+                    if (child->getChildByName ("chord") == nullptr && child->getChildByName ("grace") == nullptr)
+                        cursor += child->getChildElementAllSubText ("duration", "0").getDoubleValue();
+                }
+                else if (child->hasTagName ("backup"))
+                {
+                    cursor -= child->getChildElementAllSubText ("duration", "0").getDoubleValue();
+                }
+                else if (child->hasTagName ("forward"))
+                {
+                    cursor += child->getChildElementAllSubText ("duration", "0").getDoubleValue();
+                }
+                else if (child->hasTagName ("direction"))
+                {
+                    const auto position = cursor + child->getChildElementAllSubText ("offset", "0").getDoubleValue();
+                    auto removed = false;
+
+                    for (int i = child->getNumChildElements(); --i >= 0;)
+                    {
+                        auto* type = child->getChildElement (i);
+
+                        if (! type->hasTagName ("direction-type"))
+                            continue;
+
+                        const auto text = annotationText (*type);
+
+                        if (text.isEmpty())
+                            continue;
+
+                        const std::pair<double, juce::String> key { position, text };
+
+                        if (std::find (seen.begin(), seen.end(), key) != seen.end())
+                        {
+                            child->removeChildElement (type, true);
+                            removed = true;
+                        }
+                        else
+                        {
+                            seen.push_back (key);
+                        }
+                    }
+
+                    if (removed && child->getChildByName ("direction-type") == nullptr)
+                        emptied.push_back (child);
+                }
+            }
+
+            for (auto* direction : emptied)
+            {
+                if (auto* sound = direction->getChildByName ("sound"))
+                {
+                    direction->removeChildElement (sound, false);
+                    measure->replaceChildElement (direction, sound);
+                }
+                else
+                {
+                    measure->removeChildElement (direction, true);
+                }
+            }
+        }
+    }
 }
 
 juce::Array<juce::File> ScoreDocument::findScores (const juce::File& directory)
@@ -888,7 +987,12 @@ juce::String ScoreDocument::musicXmlForPart (const juce::String& partId) const
         auto* scorePart = partList != nullptr ? partList->getChildByAttribute ("id", partId) : nullptr;
 
         if (isPercussionPart (scorePart, *candidate))
+        {
             engraveDrumOrnaments (*candidate);
+            removeKeySignatures (*candidate);
+        }
+
+        removeRepeatedAnnotations (*candidate);
 
         break;
     }
