@@ -65,6 +65,15 @@ MixerConfig MixerConfig::load (const juce::File& directory)
     if (root->hasProperty ("masterGain"))
         config.masterGain = juce::jlimit (0.0, 2.0, (double) root->getProperty ("masterGain"));
 
+    if (root->hasProperty ("scorePart"))
+        config.scorePart = root->getProperty ("scorePart").toString();
+
+    if (root->hasProperty ("scoreAlignMeasure"))
+        config.scoreAlignMeasure = root->getProperty ("scoreAlignMeasure").toString();
+
+    if (root->hasProperty ("scorePaneRatio"))
+        config.scorePaneRatio = juce::jlimit (0.15, 0.85, (double) root->getProperty ("scorePaneRatio"));
+
     if (auto* trackObjects = root->getProperty ("tracks").getDynamicObject())
     {
         for (const auto& entry : trackObjects->getProperties())
@@ -145,6 +154,9 @@ bool MixerConfig::save (const juce::File& directory) const
     root->setProperty ("playStart", (double) playStart);
     root->setProperty ("normalize", normalize);
     root->setProperty ("masterGain", masterGain);
+    root->setProperty ("scorePart", scorePart);
+    root->setProperty ("scoreAlignMeasure", scoreAlignMeasure);
+    root->setProperty ("scorePaneRatio", scorePaneRatio);
     root->setProperty ("tracks", juce::var (trackObjects));
 
     return getFileFor (directory).replaceWithText (juce::JSON::toString (juce::var (root)));

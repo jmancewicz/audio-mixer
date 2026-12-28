@@ -7,6 +7,7 @@
 #include "MixerConfig.h"
 #include "MixerEngine.h"
 #include "RootFoldersDialog.h"
+#include "ScoreView.h"
 #include "SystemDefaultOutputWatcher.h"
 #include "TrackRowComponent.h"
 #include "TransportIconButton.h"
@@ -146,6 +147,8 @@ private:
     void followPlayheadDuringPlayback (juce::int64 playheadSample);
     void togglePlayback();
     void goToPlaybackStart();
+    void loadScoreForCurrentDirectory (const MixerConfig* config);
+    void updateScorePlayhead();
     void measureNormalizeGain();
     void applyNormalize();
     void setNormalizeEnabled (bool shouldNormalize);
@@ -190,6 +193,11 @@ private:
 
     juce::Viewport trackViewport;
     juce::Component trackList;
+    ScoreView scoreView;
+    class ScoreSplitBar;
+    std::unique_ptr<ScoreSplitBar> scoreSplitBar;
+    double scorePaneRatio = 0.5;
+    void setScorePaneRatio (double ratio, bool save);
 
     std::vector<std::unique_ptr<TrackRowComponent>> rows;
 

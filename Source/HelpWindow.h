@@ -56,7 +56,11 @@ public:
                                              "Count and Tempo are greyed out. Saved with the folder." },
                       { "Count", "Count-in beats, 0 to 32." },
                       { "Tempo", "Count-in tempo in beats per minute, 1 to 720." },
-                      { "Speed", "Playback speed, 10% to 100% in steps of 5%, pitch preserved." } });
+                      { "Speed", "Playback speed, 10% to 100% in steps of 5%, pitch preserved." },
+                      { "Score", "Shown when the folder has a MusicXML file. Part chooses the instrument. "
+                                 "Align measure is the measure that starts at the play-start marker. "
+                                 "The current measure is highlighted and kept in view. "
+                                 "Drag the bar above the score to change how much of the window it uses." } });
 
         addSection ("Menus",
                     { { "File", "Open Directory..., Open Recent, Browse Roots, Root Folders..., Export... "

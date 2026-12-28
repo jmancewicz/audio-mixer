@@ -51,6 +51,15 @@ struct MixerConfig
     /** Output gain, 0 to 2. */
     double masterGain = 1.0;
 
+    /** MusicXML part id shown under the waveforms. */
+    juce::String scorePart;
+
+    /** Measure number aligned with the play-start marker. */
+    juce::String scoreAlignMeasure;
+
+    /** Share of the area under the transport bar given to the score pane. */
+    double scorePaneRatio = 0.5;
+
     /** Keyed on file name, so files can be added to the folder later. */
     std::map<juce::String, TrackSettings> tracks;
 

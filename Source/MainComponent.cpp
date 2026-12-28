@@ -86,6 +86,57 @@ namespace
     };
 }
 
+class MainComponent::ScoreSplitBar final : public juce::Component
+{
+public:
+    explicit ScoreSplitBar (MainComponent& ownerToUse)
+        : owner (ownerToUse)
+    {
+        setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colour (0xff1b1e24));
+        g.setColour (juce::Colour (0xff3a4150));
+        g.fillRect (getLocalBounds().reduced (0, 2));
+
+        const auto grip = juce::Rectangle<int> (36, 2).withCentre (getLocalBounds().getCentre());
+        g.setColour (juce::Colour (0xff8b93a3));
+        g.fillRoundedRectangle (grip.toFloat(), 1.0f);
+    }
+
+    void mouseDown (const juce::MouseEvent&) override
+    {
+        dragStartRatio = owner.scorePaneRatio;
+    }
+
+    void mouseDrag (const juce::MouseEvent& event) override
+    {
+        const auto available = juce::jmax (1, owner.getHeight() - transportBarHeight);
+        const auto delta = (double) event.getDistanceFromDragStartY() / (double) available;
+        owner.setScorePaneRatio (dragStartRatio - delta, false);
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        owner.scheduleConfigSave();
+    }
+
+private:
+    MainComponent& owner;
+    double dragStartRatio = 0.5;
+};
+
+void MainComponent::setScorePaneRatio (double ratio, bool save)
+{
+    scorePaneRatio = juce::jlimit (0.15, 0.85, ratio);
+    resized();
+
+    if (save)
+        scheduleConfigSave();
+}
+
 MainComponent::MainComponent()
 {
     formatManager.registerBasicFormats();
@@ -178,6 +229,16 @@ MainComponent::MainComponent()
     trackViewport.setScrollBarsShown (true, false);
     addAndMakeVisible (trackViewport);
 
+    scoreView.onSettingsChanged = [this]
+    {
+        updateScorePlayhead();
+        scheduleConfigSave();
+    };
+    addChildComponent (scoreView);
+
+    scoreSplitBar = std::make_unique<ScoreSplitBar> (*this);
+    addChildComponent (*scoreSplitBar);
+
     setWantsKeyboardFocus (true);
     addKeyListener (this);
 
@@ -266,6 +327,24 @@ void MainComponent::resized()
     statusLabel.setBounds (transport.removeFromRight (180));
     transport.removeFromRight (8);
     directoryLabel.setBounds (transport);
+
+    if (scoreView.isVisible())
+    {
+        constexpr int splitBarHeight = 8;
+        constexpr int minimumPaneHeight = 120;
+        const auto available = bounds.getHeight();
+        const auto maxScore = juce::jmax (minimumPaneHeight, available - minimumPaneHeight - splitBarHeight);
+        const auto scoreHeight = juce::jlimit (minimumPaneHeight, maxScore,
+                                               juce::roundToInt ((double) available * scorePaneRatio));
+
+        scoreView.setBounds (bounds.removeFromBottom (scoreHeight));
+        scoreSplitBar->setBounds (bounds.removeFromBottom (splitBarHeight));
+        scoreSplitBar->setVisible (true);
+    }
+    else
+    {
+        scoreSplitBar->setVisible (false);
+    }
 
     trackViewport.setBounds (bounds);
 
@@ -800,6 +879,7 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
         resetPlaybackSettingsToDefaults();
         measureNormalizeGain();
         applyNormalize();
+        scoreView.clearScore();
         rebuildTrackUI();
         clearUndoHistory();
         directoryLabel.setText (currentDirectory.getFullPathName(), juce::dontSendNotification);
@@ -859,9 +939,22 @@ void MainComponent::finishLoading (std::unique_ptr<DirectoryLoader> loader)
     // After loop/play-start are known: prefer the loop in-point when a range exists.
     seekToInitialPlayhead();
 
+    if (hasConfigFile)
+    {
+        const auto scoreConfig = MixerConfig::load (currentDirectory);
+        scorePaneRatio = scoreConfig.scorePaneRatio;
+        loadScoreForCurrentDirectory (&scoreConfig);
+    }
+    else
+    {
+        scorePaneRatio = 0.5;
+        loadScoreForCurrentDirectory (nullptr);
+    }
     rebuildTrackUI();
     clearUndoHistory();
     rememberDirectory (currentDirectory);
+    updateScorePlayhead();
+    resized();
 
     directoryLabel.setText (currentDirectory.getFullPathName(), juce::dontSendNotification);
     statusLabel.setText (juce::String (mixer.getNumTracks()) + " tracks", juce::dontSendNotification);
@@ -1052,6 +1145,12 @@ void MainComponent::saveConfig()
     config.playStart = playStartSample;
     config.normalize = normalizeButton.getToggleState();
     config.masterGain = masterGainSlider.getValue();
+    config.scorePart = scoreView.getSelectedPartId();
+
+    if (scoreView.hasScore())
+        config.scoreAlignMeasure = scoreView.getAlignmentMeasureNumber();
+
+    config.scorePaneRatio = scorePaneRatio;
 
     if (mixer.hasRange())
     {
@@ -1346,6 +1445,32 @@ void MainComponent::refreshPlayheadDisplay (bool allowPlaybackFollow)
 
     for (auto& row : rows)
         row->getWaveform().setSelection (hasSelection, start, end);
+
+    updateScorePlayhead();
+}
+
+void MainComponent::loadScoreForCurrentDirectory (const MixerConfig* config)
+{
+    if (! scoreView.loadFromDirectory (currentDirectory))
+        return;
+
+    if (config != nullptr)
+    {
+        if (config->scorePart.isNotEmpty())
+            scoreView.setSelectedPartId (config->scorePart);
+
+        if (config->scoreAlignMeasure.isNotEmpty())
+            scoreView.setAlignmentMeasureNumber (config->scoreAlignMeasure);
+    }
+}
+
+void MainComponent::updateScorePlayhead()
+{
+    if (! scoreView.hasScore())
+        return;
+
+    const auto rate = mixer.getProjectSampleRate() > 0.0 ? mixer.getProjectSampleRate() : 48000.0;
+    scoreView.setPlayhead (mixer.getPositionSamples(), playStartSample, rate);
 }
 
 void MainComponent::togglePlayback()

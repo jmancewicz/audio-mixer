@@ -14,6 +14,7 @@ if(APPLE)
 endif()
 
 add_subdirectory(external/JUCE)
+include(cmake/Verovio.cmake)
 
 juce_add_gui_app(AudioMixer
     PRODUCT_NAME "Audio Mixer"
@@ -33,7 +34,10 @@ target_sources(AudioMixer PRIVATE
     Source/MixerConfig.cpp
     Source/AppSettings.cpp
     Source/TrackRowComponent.cpp
-    Source/WaveformComponent.cpp)
+    Source/WaveformComponent.cpp
+    Source/ScoreDocument.cpp
+    Source/ScoreRenderer.cpp
+    Source/ScoreView.cpp)
 
 target_compile_definitions(AudioMixer PRIVATE
     JUCE_WEB_BROWSER=0
@@ -44,6 +48,7 @@ target_compile_definitions(AudioMixer PRIVATE
     JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
 
 target_link_libraries(AudioMixer PRIVATE
+    verovio
     juce::juce_audio_basics
     juce::juce_audio_devices
     juce::juce_audio_formats
@@ -59,6 +64,15 @@ target_link_libraries(AudioMixer PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
+
+# ScoreRenderer includes Verovio headers, which need C++20.
+set_source_files_properties(Source/ScoreRenderer.cpp PROPERTIES COMPILE_OPTIONS "-std=gnu++20")
+
+add_custom_command(TARGET AudioMixer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/external/verovio/data"
+            "$<TARGET_BUNDLE_CONTENT_DIR:AudioMixer>/Resources/verovio"
+    COMMENT "Copying Verovio fonts into the app bundle")
 
 add_executable(TimeStretcherSineTest
     Source/TimeStretcherSineTest.cpp

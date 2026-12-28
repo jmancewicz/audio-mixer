@@ -1,5 +1,6 @@
 build/
 external/JUCE/
+external/verovio/
 Assets/AudioMixer.iconset/
 .DS_Store
 dist/
