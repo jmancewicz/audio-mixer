@@ -343,6 +343,17 @@ void ScoreView::followMeasure (int measureIndex)
     if (measureIndex < 0)
         return;
 
+    // Measures folded into a multi-measure rest share that rest's box.
+    auto shown = -1;
+
+    for (const auto& page : pages)
+        for (const auto& box : page.measures)
+            if (box.index <= measureIndex && box.index > shown)
+                shown = box.index;
+
+    if (shown >= 0)
+        measureIndex = shown;
+
     if (measureIndex != highlightedMeasure)
     {
         highlightedMeasure = measureIndex;

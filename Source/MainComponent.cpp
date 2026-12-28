@@ -1996,6 +1996,7 @@ void MainComponent::setPlayStartFromWaveform (juce::int64 sample)
     playStartSample = juce::jlimit<juce::int64> (0, juce::jmax<juce::int64> (0, total), sample);
     mixer.setPlayStartSample (playStartSample);
     applyPlayStartToRows();
+    updateScorePlayhead();
     scheduleConfigSave();
 }
 

@@ -126,6 +126,14 @@ namespace
 
     double tempoFromElement (const juce::XmlElement& element)
     {
+        if (auto* sound = element.getChildByName ("sound"))
+        {
+            const auto tempo = sound->getDoubleAttribute ("tempo", 0.0);
+
+            if (tempo > 0.0)
+                return tempo;
+        }
+
         if (element.hasAttribute ("tempo"))
         {
             const auto tempo = element.getDoubleAttribute ("tempo");
@@ -173,12 +181,15 @@ namespace
         {
             return std::find (passes.begin(), passes.end(), pass) != passes.end();
         }
+
+        int lowest() const { return *std::min_element (passes.begin(), passes.end()); }
+        int highest() const { return *std::max_element (passes.begin(), passes.end()); }
     };
 
     std::vector<int> parseEndingPasses (const juce::String& text)
     {
         std::vector<int> passes;
-        auto tokens = juce::StringArray::fromTokens (text, ",; ", {});
+        auto tokens = juce::StringArray::fromTokens (text, ",;+&/ ", {});
         tokens.removeEmptyStrings();
 
         for (const auto& token : tokens)
@@ -229,6 +240,9 @@ namespace
 
                     if (marks.endingPasses.empty())
                         marks.endingPasses = parseEndingPasses (ending->getStringAttribute ("number"));
+
+                    if (marks.endingPasses.empty())
+                        marks.endingPasses = parseEndingPasses (ending->getAllSubText());
                 }
                 else if (type == "stop" || type == "discontinue")
                 {
@@ -236,6 +250,27 @@ namespace
                 }
             }
         }
+    }
+
+    bool hasBackwardRepeat (const std::vector<BarMarks>& marks, const Ending& ending)
+    {
+        for (int m = ending.first; m <= ending.last; ++m)
+            if (marks[(size_t) m].backwardRepeat)
+                return true;
+
+        return false;
+    }
+
+    /** Whether next continues the same set of endings as previous. */
+    bool sameEndingSet (const std::vector<BarMarks>& marks, const Ending& previous, const Ending& next)
+    {
+        if (next.first != previous.last + 1 || marks[(size_t) next.first].forwardRepeat)
+            return false;
+
+        if (next.lowest() <= previous.lowest() && ! hasBackwardRepeat (marks, previous))
+            return false;
+
+        return next.highest() > previous.highest() || next.lowest() > previous.lowest();
     }
 
     std::vector<Ending> collectEndings (const std::vector<BarMarks>& marks)
@@ -262,7 +297,7 @@ namespace
             if (ending.passes.empty())
                 ending.passes.push_back (nextPass);
 
-            nextPass = *std::max_element (ending.passes.begin(), ending.passes.end()) + 1;
+            nextPass = ending.highest() + 1;
 
             auto repeatAt = -1;
 
@@ -272,7 +307,7 @@ namespace
 
                 if (j > i && (later.endingStart || later.forwardRepeat))
                 {
-                    if (repeatAt < 0 && later.endingStart)
+                    if (repeatAt < 0 && later.endingStart && ! later.forwardRepeat)
                         ending.last = j - 1;
 
                     break;
@@ -284,15 +319,56 @@ namespace
                     break;
                 }
 
-                if (later.backwardRepeat && repeatAt < 0)
+                if (later.backwardRepeat)
                 {
                     repeatAt = j;
                     ending.last = j;
+                    break;
                 }
             }
 
+            // A repeated start for the same ending continues that ending.
+            if (! endings.empty() && endings.back().last + 1 == ending.first
+                && endings.back().passes == ending.passes && ! hasBackwardRepeat (marks, endings.back()))
+            {
+                endings.back().last = ending.last;
+            }
+            else
+            {
+                endings.push_back (ending);
+            }
+
             i = ending.last;
-            endings.push_back (std::move (ending));
+        }
+
+        // An ending bracket that stops short of its repeat still covers up to that repeat.
+        for (size_t e = 0; e + 1 < endings.size(); ++e)
+        {
+            auto& ending = endings[e];
+            const auto& next = endings[e + 1];
+
+            if (next.first <= ending.last + 1 || hasBackwardRepeat (marks, ending) || next.lowest() <= ending.lowest())
+                continue;
+
+            auto repeatAt = -1;
+
+            for (int m = ending.last + 1; m < next.first; ++m)
+            {
+                if (marks[(size_t) m].forwardRepeat)
+                {
+                    repeatAt = -1;
+                    break;
+                }
+
+                if (marks[(size_t) m].backwardRepeat)
+                {
+                    repeatAt = m;
+                    break;
+                }
+            }
+
+            if (repeatAt >= 0 && repeatAt == next.first - 1)
+                ending.last = repeatAt;
         }
 
         return endings;
@@ -304,8 +380,10 @@ namespace
         int limit = 0;
         int pass = 1;
         int passes = 2;
-        int endingFirst = -1;
-        int endingLast = -1;
+        int firstEnding = -1;
+        int lastEnding = -1;
+
+        bool owns (int ending) const { return firstEnding >= 0 && ending >= firstEnding && ending <= lastEnding; }
     };
 
     /** Finds the repeat section that begins at start. Returns false when nothing closes it. */
@@ -332,46 +410,58 @@ namespace
             if (! mark.backwardRepeat)
                 continue;
 
+            section = {};
             section.start = start;
             section.limit = i;
-            section.pass = 1;
-            auto times = mark.repeatTimes;
-            auto highestEnding = 0;
-            auto endingIndex = endingAt[(size_t) i];
+            section.passes = mark.repeatTimes > 0 ? mark.repeatTimes : 2;
+
+            const auto endingIndex = endingAt[(size_t) i];
 
             if (endingIndex >= 0)
             {
                 auto firstEnding = endingIndex;
 
-                while (firstEnding > 0 && endings[(size_t) firstEnding - 1].last + 1 == endings[(size_t) firstEnding].first
-                       && endings[(size_t) firstEnding - 1].first >= start)
+                while (firstEnding > 0 && endings[(size_t) firstEnding - 1].first >= start
+                       && sameEndingSet (marks, endings[(size_t) firstEnding - 1], endings[(size_t) firstEnding]))
                     --firstEnding;
 
                 auto lastEnding = endingIndex;
 
                 while (lastEnding + 1 < (int) endings.size()
-                       && endings[(size_t) lastEnding].last + 1 == endings[(size_t) lastEnding + 1].first)
+                       && sameEndingSet (marks, endings[(size_t) lastEnding], endings[(size_t) lastEnding + 1]))
                     ++lastEnding;
 
-                section.endingFirst = endings[(size_t) firstEnding].first;
-                section.endingLast = endings[(size_t) lastEnding].last;
-                section.limit = section.endingLast;
+                section.firstEnding = firstEnding;
+                section.lastEnding = lastEnding;
+                section.limit = endings[(size_t) lastEnding].last;
+
+                auto highestEnding = 0;
 
                 for (int e = firstEnding; e <= lastEnding; ++e)
-                    for (auto pass : endings[(size_t) e].passes)
-                        highestEnding = juce::jmax (highestEnding, pass);
+                    highestEnding = juce::jmax (highestEnding, endings[(size_t) e].highest());
 
-                for (int m = section.endingFirst; m <= section.endingLast; ++m)
-                    times = juce::jmax (times, marks[(size_t) m].repeatTimes);
+                section.passes = highestEnding > 1 ? highestEnding : juce::jmax (2, mark.repeatTimes);
             }
 
-            section.passes = juce::jlimit (1, 64, juce::jmax (times, highestEnding) > 0
-                                                      ? juce::jmax (times, highestEnding)
-                                                      : 2);
+            section.passes = juce::jlimit (1, 64, section.passes);
             return true;
         }
 
         return false;
+    }
+
+    bool playsEnding (const RepeatSection& section, const std::vector<Ending>& endings, int endingIndex)
+    {
+        for (int e = section.firstEnding; e <= section.lastEnding; ++e)
+            if (endings[(size_t) e].includes (section.pass))
+                return endings[(size_t) endingIndex].includes (section.pass);
+
+        // No ending names this pass. A lone first ending is only played once.
+        if (section.firstEnding == section.lastEnding && endings[(size_t) endingIndex].includes (1))
+            return false;
+
+        const auto offset = juce::jmin (section.pass - 1, section.lastEnding - section.firstEnding);
+        return endingIndex == section.firstEnding + offset;
     }
 
     std::vector<int> performanceOrder (const std::vector<BarMarks>& marks)
@@ -388,6 +478,7 @@ namespace
         std::vector<RepeatSection> stack;
         auto implicitStart = 0;
         auto i = 0;
+        auto jumpedBack = false;
         const auto maxSteps = (size_t) count * 64 + 64;
 
         auto openSection = [&] (int start)
@@ -414,32 +505,37 @@ namespace
 
             const auto& mark = marks[(size_t) i];
 
-            if (mark.forwardRepeat && (stack.empty() || stack.back().start != i))
-                openSection (i);
+            if (! jumpedBack)
+            {
+                // Entering a section's first bar from the bar before it always starts on the first pass.
+                while (! stack.empty() && stack.back().start >= i)
+                    stack.pop_back();
 
+                if (mark.forwardRepeat)
+                    openSection (i);
+            }
+
+            jumpedBack = false;
             const auto endingIndex = endingAt[(size_t) i];
 
             if (endingIndex >= 0)
             {
                 const auto& ending = endings[(size_t) endingIndex];
-                const auto owned = ! stack.empty() && i >= stack.back().endingFirst && i <= stack.back().endingLast;
-
-                if (owned && ! ending.includes (stack.back().pass))
-                {
-                    i = ending.last + 1;
-                    continue;
-                }
 
                 if (stack.empty() && ending.first == i)
                 {
                     RepeatSection section;
 
                     if (findRepeatSection (implicitStart, marks, endings, endingAt, section)
-                        && i >= section.endingFirst && i <= section.endingLast)
-                    {
+                        && section.owns (endingIndex))
                         stack.push_back (section);
-                        continue;
-                    }
+                }
+
+                if (! stack.empty() && stack.back().owns (endingIndex)
+                    && ! playsEnding (stack.back(), endings, endingIndex))
+                {
+                    i = ending.last + 1;
+                    continue;
                 }
             }
 
@@ -458,6 +554,7 @@ namespace
                     {
                         ++section.pass;
                         i = section.start;
+                        jumpedBack = true;
                         continue;
                     }
 
@@ -555,8 +652,16 @@ juce::String ScoreDocument::musicXmlForPart (const juce::String& partId) const
             copy->removeChildElement (child, true);
     }
 
-    if (copy->getChildByName ("part") == nullptr)
+    auto* part = copy->getChildByName ("part");
+
+    if (part == nullptr)
         return {};
+
+    // Tag each measure so the engraved boxes map back to written measures.
+    auto index = 0;
+
+    for (auto* measure : part->getChildWithTagNameIterator ("measure"))
+        measure->setAttribute ("id", "am-measure-" + juce::String (index++));
 
     return copy->toString();
 }

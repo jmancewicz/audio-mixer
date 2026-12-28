@@ -73,6 +73,36 @@ namespace
             unionBoundingRects (*child, box);
     }
 
+    /** Ties and slurs can reach into later measures, so the box follows the staves. */
+    juce::Rectangle<float> measureBox (const juce::XmlElement& measure)
+    {
+        juce::Rectangle<float> box;
+
+        for (auto* child : measure.getChildIterator())
+        {
+            if (classContains (*child, "bounding-box"))
+                continue;
+
+            if (classContains (*child, "staff") || classContains (*child, "barLine"))
+                unionBoundingRects (*child, box);
+        }
+
+        if (box.isEmpty())
+            unionBoundingRects (measure, box);
+
+        return box;
+    }
+
+    int measureIndexFromId (const juce::XmlElement& measure, int fallback)
+    {
+        const auto id = measure.getStringAttribute ("id");
+
+        if (id.startsWith ("am-measure-"))
+            return id.fromFirstOccurrenceOf ("am-measure-", false, false).getIntValue();
+
+        return fallback;
+    }
+
     struct SvgMap
     {
         float marginX = 0.0f;
@@ -234,10 +264,9 @@ std::vector<ScorePage> ScoreRenderer::render (const juce::String& musicXml, int 
             for (auto* measure : measures)
             {
                 ScorePage::MeasureBox box;
-                box.index = measureIndex++;
-                juce::Rectangle<float> userBox;
-                unionBoundingRects (*measure, userBox);
-                box.bounds = toImageSpace (userBox, map, raster.origin);
+                box.index = measureIndexFromId (*measure, measureIndex);
+                measureIndex = box.index + 1;
+                box.bounds = toImageSpace (measureBox (*measure), map, raster.origin);
                 page.measures.push_back (box);
             }
         }
