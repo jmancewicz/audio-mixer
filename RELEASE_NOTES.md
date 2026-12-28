@@ -2,6 +2,8 @@
 
 ## 1.2.0
 
+![Audio Mixer 1.2.0 showing stem waveforms above a drum score](docs/screenshot-1.2.0.png)
+
 ### Score view
 - If a folder contains a MusicXML score (`.musicxml`, `.mxl`, or `.xml`), the score appears below the waveforms.
 - Choose which instrument part to show and which measure lines up with the play-start marker.
