@@ -11,7 +11,7 @@ struct ScorePart
     juce::String name;
 };
 
-/** One measure, timed from the start of the score. */
+/** One written measure. startSeconds is the first time it is played. */
 struct ScoreMeasure
 {
     juce::String number;
@@ -22,7 +22,7 @@ struct ScoreMeasure
 /**
     A MusicXML score found beside the audio. Timing uses the tempi written in
     the file, so the measure under the playhead can be computed from the audio
-    position. Repeats are followed in written order.
+    position. Repeats and numbered endings are played out in performance order.
 */
 class ScoreDocument
 {
@@ -45,16 +45,24 @@ public:
     /** Measure index at a score time, or -1 when the time is outside the score. */
     int measureIndexAt (double secondsFromScoreStart) const;
 
-    /** Seconds from the start of the score to the start of a measure. */
+    /** Seconds from the start of the score to the first time a measure is played. */
     double secondsAtMeasure (int index) const;
 
 private:
+    struct PlaybackStep
+    {
+        int measure = 0;
+        double startSeconds = 0.0;
+        double endSeconds = 0.0;
+    };
+
     bool parsePartwise (juce::XmlElement& score);
-    void rebuildTiming (juce::XmlElement& part);
+    void rebuildTiming (juce::XmlElement& score, juce::XmlElement& part);
 
     juce::File sourceFile;
     std::unique_ptr<juce::XmlElement> document;
     std::vector<ScorePart> parts;
     std::vector<ScoreMeasure> measures;
+    std::vector<PlaybackStep> playback;
     bool loaded = false;
 };

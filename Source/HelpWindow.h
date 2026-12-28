@@ -59,7 +59,7 @@ public:
                       { "Speed", "Playback speed, 10% to 100% in steps of 5%, pitch preserved." },
                       { "Score", "Shown when the folder has a MusicXML file. Part chooses the instrument. "
                                  "Align measure is the measure that starts at the play-start marker. "
-                                 "The current measure is highlighted and kept in view. "
+                                 "The current measure is highlighted and kept in view, following repeats and numbered endings. "
                                  "Drag the bar above the score to change how much of the window it uses." } });
 
         addSection ("Menus",

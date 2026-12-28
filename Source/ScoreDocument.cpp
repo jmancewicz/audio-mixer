@@ -1,5 +1,7 @@
 #include "ScoreDocument.h"
 
+#include <algorithm>
+
 namespace
 {
     bool isScoreRoot (const juce::XmlElement& xml)
@@ -150,6 +152,325 @@ namespace
 
         return 0.0;
     }
+
+    struct BarMarks
+    {
+        bool forwardRepeat = false;
+        bool backwardRepeat = false;
+        int repeatTimes = 0;
+        bool endingStart = false;
+        bool endingStop = false;
+        std::vector<int> endingPasses;
+    };
+
+    struct Ending
+    {
+        int first = 0;
+        int last = 0;
+        std::vector<int> passes;
+
+        bool includes (int pass) const
+        {
+            return std::find (passes.begin(), passes.end(), pass) != passes.end();
+        }
+    };
+
+    std::vector<int> parseEndingPasses (const juce::String& text)
+    {
+        std::vector<int> passes;
+        auto tokens = juce::StringArray::fromTokens (text, ",; ", {});
+        tokens.removeEmptyStrings();
+
+        for (const auto& token : tokens)
+        {
+            const auto low = token.getIntValue();
+
+            if (low <= 0)
+                continue;
+
+            auto high = low;
+
+            if (token.containsChar ('-'))
+                high = juce::jmax (low, token.fromFirstOccurrenceOf ("-", false, false).getIntValue());
+
+            for (int pass = low; pass <= juce::jmin (high, 64); ++pass)
+                passes.push_back (pass);
+        }
+
+        return passes;
+    }
+
+    void readBarMarks (const juce::XmlElement& measure, BarMarks& marks)
+    {
+        for (auto* barline : measure.getChildWithTagNameIterator ("barline"))
+        {
+            if (auto* repeat = barline->getChildByName ("repeat"))
+            {
+                const auto direction = repeat->getStringAttribute ("direction");
+
+                if (direction == "forward")
+                {
+                    marks.forwardRepeat = true;
+                }
+                else if (direction == "backward")
+                {
+                    marks.backwardRepeat = true;
+                    marks.repeatTimes = juce::jmax (marks.repeatTimes, repeat->getIntAttribute ("times", 0));
+                }
+            }
+
+            for (auto* ending : barline->getChildWithTagNameIterator ("ending"))
+            {
+                const auto type = ending->getStringAttribute ("type");
+
+                if (type == "start")
+                {
+                    marks.endingStart = true;
+
+                    if (marks.endingPasses.empty())
+                        marks.endingPasses = parseEndingPasses (ending->getStringAttribute ("number"));
+                }
+                else if (type == "stop" || type == "discontinue")
+                {
+                    marks.endingStop = true;
+                }
+            }
+        }
+    }
+
+    std::vector<Ending> collectEndings (const std::vector<BarMarks>& marks)
+    {
+        std::vector<Ending> endings;
+        const auto count = (int) marks.size();
+        auto nextPass = 1;
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& mark = marks[(size_t) i];
+
+            if (! mark.endingStart)
+                continue;
+
+            if (endings.empty() || endings.back().last != i - 1)
+                nextPass = 1;
+
+            Ending ending;
+            ending.first = i;
+            ending.last = i;
+            ending.passes = mark.endingPasses;
+
+            if (ending.passes.empty())
+                ending.passes.push_back (nextPass);
+
+            nextPass = *std::max_element (ending.passes.begin(), ending.passes.end()) + 1;
+
+            auto repeatAt = -1;
+
+            for (int j = i; j < count; ++j)
+            {
+                const auto& later = marks[(size_t) j];
+
+                if (j > i && (later.endingStart || later.forwardRepeat))
+                {
+                    if (repeatAt < 0 && later.endingStart)
+                        ending.last = j - 1;
+
+                    break;
+                }
+
+                if (later.endingStop)
+                {
+                    ending.last = j;
+                    break;
+                }
+
+                if (later.backwardRepeat && repeatAt < 0)
+                {
+                    repeatAt = j;
+                    ending.last = j;
+                }
+            }
+
+            i = ending.last;
+            endings.push_back (std::move (ending));
+        }
+
+        return endings;
+    }
+
+    struct RepeatSection
+    {
+        int start = 0;
+        int limit = 0;
+        int pass = 1;
+        int passes = 2;
+        int endingFirst = -1;
+        int endingLast = -1;
+    };
+
+    /** Finds the repeat section that begins at start. Returns false when nothing closes it. */
+    bool findRepeatSection (int start, const std::vector<BarMarks>& marks, const std::vector<Ending>& endings,
+                            const std::vector<int>& endingAt, RepeatSection& section)
+    {
+        const auto count = (int) marks.size();
+
+        for (int i = start; i < count; ++i)
+        {
+            const auto& mark = marks[(size_t) i];
+
+            if (i > start && mark.forwardRepeat)
+            {
+                RepeatSection inner;
+
+                if (findRepeatSection (i, marks, endings, endingAt, inner))
+                {
+                    i = inner.limit;
+                    continue;
+                }
+            }
+
+            if (! mark.backwardRepeat)
+                continue;
+
+            section.start = start;
+            section.limit = i;
+            section.pass = 1;
+            auto times = mark.repeatTimes;
+            auto highestEnding = 0;
+            auto endingIndex = endingAt[(size_t) i];
+
+            if (endingIndex >= 0)
+            {
+                auto firstEnding = endingIndex;
+
+                while (firstEnding > 0 && endings[(size_t) firstEnding - 1].last + 1 == endings[(size_t) firstEnding].first
+                       && endings[(size_t) firstEnding - 1].first >= start)
+                    --firstEnding;
+
+                auto lastEnding = endingIndex;
+
+                while (lastEnding + 1 < (int) endings.size()
+                       && endings[(size_t) lastEnding].last + 1 == endings[(size_t) lastEnding + 1].first)
+                    ++lastEnding;
+
+                section.endingFirst = endings[(size_t) firstEnding].first;
+                section.endingLast = endings[(size_t) lastEnding].last;
+                section.limit = section.endingLast;
+
+                for (int e = firstEnding; e <= lastEnding; ++e)
+                    for (auto pass : endings[(size_t) e].passes)
+                        highestEnding = juce::jmax (highestEnding, pass);
+
+                for (int m = section.endingFirst; m <= section.endingLast; ++m)
+                    times = juce::jmax (times, marks[(size_t) m].repeatTimes);
+            }
+
+            section.passes = juce::jlimit (1, 64, juce::jmax (times, highestEnding) > 0
+                                                      ? juce::jmax (times, highestEnding)
+                                                      : 2);
+            return true;
+        }
+
+        return false;
+    }
+
+    std::vector<int> performanceOrder (const std::vector<BarMarks>& marks)
+    {
+        const auto count = (int) marks.size();
+        const auto endings = collectEndings (marks);
+        std::vector<int> endingAt ((size_t) count, -1);
+
+        for (int e = 0; e < (int) endings.size(); ++e)
+            for (int m = endings[(size_t) e].first; m <= endings[(size_t) e].last; ++m)
+                endingAt[(size_t) m] = e;
+
+        std::vector<int> order;
+        std::vector<RepeatSection> stack;
+        auto implicitStart = 0;
+        auto i = 0;
+        const auto maxSteps = (size_t) count * 64 + 64;
+
+        auto openSection = [&] (int start)
+        {
+            RepeatSection section;
+
+            if (! findRepeatSection (start, marks, endings, endingAt, section))
+                return false;
+
+            stack.push_back (section);
+            return true;
+        };
+
+        auto closeSection = [&]
+        {
+            implicitStart = stack.back().limit + 1;
+            stack.pop_back();
+        };
+
+        while (i < count && order.size() < maxSteps)
+        {
+            while (! stack.empty() && i > stack.back().limit)
+                closeSection();
+
+            const auto& mark = marks[(size_t) i];
+
+            if (mark.forwardRepeat && (stack.empty() || stack.back().start != i))
+                openSection (i);
+
+            const auto endingIndex = endingAt[(size_t) i];
+
+            if (endingIndex >= 0)
+            {
+                const auto& ending = endings[(size_t) endingIndex];
+                const auto owned = ! stack.empty() && i >= stack.back().endingFirst && i <= stack.back().endingLast;
+
+                if (owned && ! ending.includes (stack.back().pass))
+                {
+                    i = ending.last + 1;
+                    continue;
+                }
+
+                if (stack.empty() && ending.first == i)
+                {
+                    RepeatSection section;
+
+                    if (findRepeatSection (implicitStart, marks, endings, endingAt, section)
+                        && i >= section.endingFirst && i <= section.endingLast)
+                    {
+                        stack.push_back (section);
+                        continue;
+                    }
+                }
+            }
+
+            order.push_back (i);
+
+            if (mark.backwardRepeat)
+            {
+                if (stack.empty())
+                    openSection (implicitStart);
+
+                if (! stack.empty())
+                {
+                    auto& section = stack.back();
+
+                    if (section.pass < section.passes)
+                    {
+                        ++section.pass;
+                        i = section.start;
+                        continue;
+                    }
+
+                    if (i >= section.limit)
+                        closeSection();
+                }
+            }
+
+            ++i;
+        }
+
+        return order;
+    }
 }
 
 juce::Array<juce::File> ScoreDocument::findScores (const juce::File& directory)
@@ -187,6 +508,7 @@ void ScoreDocument::clear()
     document.reset();
     parts.clear();
     measures.clear();
+    playback.clear();
     loaded = false;
 }
 
@@ -241,21 +563,19 @@ juce::String ScoreDocument::musicXmlForPart (const juce::String& partId) const
 
 int ScoreDocument::measureIndexAt (double secondsFromScoreStart) const
 {
-    if (measures.empty())
+    if (playback.empty())
         return -1;
 
     if (secondsFromScoreStart < 0.0)
         return -1;
 
-    for (int i = 0; i < (int) measures.size(); ++i)
-    {
-        const auto& measure = measures[(size_t) i];
+    const auto step = std::upper_bound (playback.begin(), playback.end(), secondsFromScoreStart,
+                                        [] (double time, const PlaybackStep& candidate)
+                                        {
+                                            return time < candidate.endSeconds;
+                                        });
 
-        if (secondsFromScoreStart < measure.startSeconds + measure.durationSeconds)
-            return i;
-    }
-
-    return (int) measures.size() - 1;
+    return step != playback.end() ? step->measure : playback.back().measure;
 }
 
 double ScoreDocument::secondsAtMeasure (int index) const
@@ -292,13 +612,14 @@ bool ScoreDocument::parsePartwise (juce::XmlElement& score)
     if (parts.empty() || firstPart == nullptr)
         return false;
 
-    rebuildTiming (*firstPart);
+    rebuildTiming (score, *firstPart);
     return ! measures.empty();
 }
 
-void ScoreDocument::rebuildTiming (juce::XmlElement& part)
+void ScoreDocument::rebuildTiming (juce::XmlElement& score, juce::XmlElement& part)
 {
     measures.clear();
+    playback.clear();
 
     double divisions = 1.0;
     double tempo = 120.0;
@@ -387,5 +708,54 @@ void ScoreDocument::rebuildTiming (juce::XmlElement& part)
         measure.durationSeconds = juce::jmax (0.001, measureSeconds);
         measures.push_back (measure);
         seconds += measure.durationSeconds;
+    }
+
+    std::vector<BarMarks> marks (measures.size());
+
+    for (auto* anyPart : score.getChildWithTagNameIterator ("part"))
+    {
+        size_t index = 0;
+
+        for (auto* measureXml : anyPart->getChildWithTagNameIterator ("measure"))
+        {
+            if (index >= marks.size())
+                break;
+
+            readBarMarks (*measureXml, marks[index++]);
+        }
+    }
+
+    std::vector<bool> seen (measures.size(), false);
+    seconds = 0.0;
+
+    for (auto index : performanceOrder (marks))
+    {
+        auto& measure = measures[(size_t) index];
+        PlaybackStep step;
+        step.measure = index;
+        step.startSeconds = seconds;
+        step.endSeconds = seconds + measure.durationSeconds;
+        playback.push_back (step);
+
+        if (! seen[(size_t) index])
+        {
+            measure.startSeconds = seconds;
+            seen[(size_t) index] = true;
+        }
+
+        seconds = step.endSeconds;
+    }
+
+    // A measure that is never played aligns with the next measure that is.
+    auto following = seconds;
+
+    for (auto index = (int) measures.size(); --index >= 0;)
+    {
+        auto& measure = measures[(size_t) index];
+
+        if (seen[(size_t) index])
+            following = measure.startSeconds;
+        else
+            measure.startSeconds = following;
     }
 }
