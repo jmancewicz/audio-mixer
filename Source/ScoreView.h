@@ -3,7 +3,16 @@
 #include "ScoreDocument.h"
 #include "ScoreRenderer.h"
 
+#include <optional>
+
 #include <juce_gui_basics/juce_gui_basics.h>
+
+enum class ScoreMeasureAction
+{
+    seek,
+    loop,
+    extendLoop
+};
 
 /**
     Shows one MusicXML part under the waveforms. The measure that matches the
@@ -16,12 +25,17 @@ public:
     void setPages (const std::vector<ScorePage>* pagesToShow);
     void setHighlightedMeasure (int measureIndex);
     juce::Rectangle<int> boundsOfMeasure (int measureIndex) const;
+    int measureAt (juce::Point<float> position) const;
+
+    std::function<void (ScoreMeasureAction, int)> onMeasureClicked;
 
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
 
 private:
     const std::vector<ScorePage>* pages = nullptr;
     int highlightedMeasure = -1;
+    int clickedMeasure = -1;
 };
 
 class ScoreView final : public juce::Component
@@ -44,7 +58,16 @@ public:
     /** sampleRate converts the playhead into score time. alignment is the play-start sample. */
     void setPlayhead (juce::int64 sample, juce::int64 alignmentSample, double sampleRate);
 
+    /** Audio samples covered by a measure. A repeated measure resolves to the
+        performance nearest the given sample range. */
+    std::optional<juce::Range<juce::int64>> samplesOfMeasure (int measureIndex,
+                                                             juce::Range<juce::int64> near) const;
+
+    /** Audio samples covered by the measure playing at this sample. */
+    std::optional<juce::Range<juce::int64>> samplesOfMeasureAt (juce::int64 sample) const;
+
     std::function<void()> onSettingsChanged;
+    std::function<void (ScoreMeasureAction, int)> onMeasureClicked;
 
     void resized() override;
     void paint (juce::Graphics&) override;
@@ -54,6 +77,8 @@ private:
     void rebuildMeasureList();
     void renderSelectedPart();
     void followMeasure (int measureIndex);
+    int shownMeasure (int measureIndex) const;
+    juce::int64 sampleAt (double scoreSeconds) const;
 
     ScoreDocument document;
     ScoreRenderer renderer;

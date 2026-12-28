@@ -60,6 +60,8 @@ public:
                       { "Score", "Shown when the folder has a MusicXML file. Part chooses the instrument. "
                                  "Align measure is the measure that starts at the play-start marker. "
                                  "The current measure is highlighted and kept in view, following repeats and numbered endings. "
+                                 "Click a measure to move the playhead there, double-click one to loop it, "
+                                 "and shift-click another to extend the loop through it. "
                                  "Drag the bar above the score to change how much of the window it uses." } });
 
         addSection ("Menus",

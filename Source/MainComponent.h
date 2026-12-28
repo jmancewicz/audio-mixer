@@ -149,6 +149,7 @@ private:
     void goToPlaybackStart();
     void loadScoreForCurrentDirectory (const MixerConfig* config);
     void updateScorePlayhead();
+    void handleScoreMeasureClick (ScoreMeasureAction action, int measure);
     void measureNormalizeGain();
     void applyNormalize();
     void setNormalizeEnabled (bool shouldNormalize);

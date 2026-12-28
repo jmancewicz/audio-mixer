@@ -1,6 +1,7 @@
 #include "ScoreDocument.h"
 
 #include <algorithm>
+#include <map>
 
 namespace
 {
@@ -99,6 +100,81 @@ namespace
             if (looksLikeScoreFile (file))
                 found.addIfNotAlreadyThere (file);
         }
+    }
+
+    double writtenQuarters (const juce::XmlElement& note)
+    {
+        const auto type = note.getChildElementAllSubText ("type", {}).trim();
+        double quarters = 0.0;
+
+        if (type == "whole") quarters = 4.0;
+        else if (type == "half") quarters = 2.0;
+        else if (type == "quarter") quarters = 1.0;
+        else if (type == "eighth") quarters = 0.5;
+        else if (type == "16th") quarters = 0.25;
+        else if (type == "32nd") quarters = 0.125;
+        else if (type == "64th") quarters = 0.0625;
+        else return 0.0;
+
+        auto dot = quarters * 0.5;
+
+        for (auto* child : note.getChildWithTagNameIterator ("dot"))
+        {
+            juce::ignoreUnused (child);
+            quarters += dot;
+            dot *= 0.5;
+        }
+
+        if (auto* modification = note.getChildByName ("time-modification"))
+        {
+            const auto actual = modification->getChildElementAllSubText ("actual-notes", "1").getDoubleValue();
+            const auto normal = modification->getChildElementAllSubText ("normal-notes", "1").getDoubleValue();
+
+            if (actual > 0.0 && normal > 0.0)
+                quarters *= normal / actual;
+        }
+
+        return quarters;
+    }
+
+    // Guitar Pro takes the time for a grace note out of the neighbouring note's
+    // duration, which leaves the measure's summed durations short of the meter.
+    // Returns the largest amount of time, in quarters, taken from any one voice.
+    double quartersTakenByGraceNotes (const juce::XmlElement& measure, double divisions)
+    {
+        std::vector<const juce::XmlElement*> notes;
+
+        for (auto* note : measure.getChildWithTagNameIterator ("note"))
+            if (note->getChildByName ("chord") == nullptr)
+                notes.push_back (note);
+
+        const auto isGrace = [&] (int index)
+        {
+            return index >= 0 && index < (int) notes.size()
+                && notes[(size_t) index]->getChildByName ("grace") != nullptr;
+        };
+
+        std::map<juce::String, double> taken;
+
+        for (int i = 0; i < (int) notes.size(); ++i)
+        {
+            if (isGrace (i) || ! (isGrace (i - 1) || isGrace (i + 1)))
+                continue;
+
+            const auto& note = *notes[(size_t) i];
+            const auto written = writtenQuarters (note);
+            const auto played = note.getChildElementAllSubText ("duration", "0").getDoubleValue() / divisions;
+
+            if (written > played)
+                taken[note.getChildElementAllSubText ("voice", "1").trim()] += written - played;
+        }
+
+        auto most = 0.0;
+
+        for (const auto& [voice, quarters] : taken)
+            most = juce::jmax (most, quarters);
+
+        return most;
     }
 
     double metronomeQuarterTempo (const juce::XmlElement& metronome)
@@ -1001,9 +1077,12 @@ void ScoreDocument::rebuildTiming (juce::XmlElement& score, juce::XmlElement& pa
         }
 
         auto quarters = furthest / divisions;
+        const auto meterQuarters = (double) beats * 4.0 / (double) beatType;
 
         if (quarters <= 0.0)
-            quarters = (double) beats * 4.0 / (double) beatType;
+            quarters = meterQuarters;
+        else if (quarters < meterQuarters)
+            quarters = juce::jmin (meterQuarters, quarters + quartersTakenByGraceNotes (*measureXml, divisions));
 
         if (quarters > consumedQuarters)
             advance (quarters - consumedQuarters);

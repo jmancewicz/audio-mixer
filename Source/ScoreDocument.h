@@ -49,7 +49,6 @@ public:
     /** Seconds from the start of the score to the first time a measure is played. */
     double secondsAtMeasure (int index) const;
 
-private:
     struct PlaybackStep
     {
         int measure = 0;
@@ -57,6 +56,10 @@ private:
         double endSeconds = 0.0;
     };
 
+    /** Every measure in the order it is performed, with repeats played out. */
+    const std::vector<PlaybackStep>& getPlayback() const noexcept { return playback; }
+
+private:
     bool parsePartwise (juce::XmlElement& score);
     void rebuildTiming (juce::XmlElement& score, juce::XmlElement& part);
 

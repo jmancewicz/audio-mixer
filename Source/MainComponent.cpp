@@ -234,6 +234,10 @@ MainComponent::MainComponent()
         updateScorePlayhead();
         scheduleConfigSave();
     };
+    scoreView.onMeasureClicked = [this] (ScoreMeasureAction action, int measure)
+    {
+        handleScoreMeasureClick (action, measure);
+    };
     addChildComponent (scoreView);
 
     scoreSplitBar = std::make_unique<ScoreSplitBar> (*this);
@@ -1471,6 +1475,63 @@ void MainComponent::updateScorePlayhead()
 
     const auto rate = mixer.getProjectSampleRate() > 0.0 ? mixer.getProjectSampleRate() : 48000.0;
     scoreView.setPlayhead (mixer.getPositionSamples(), playStartSample, rate);
+}
+
+void MainComponent::handleScoreMeasureClick (ScoreMeasureAction action, int measure)
+{
+    const auto total = mixer.getTotalLengthSamples();
+
+    if (total <= 0)
+        return;
+
+    updateScorePlayhead();
+    const auto position = mixer.getPositionSamples();
+    juce::Range<juce::int64> reference (position, position);
+
+    if (action == ScoreMeasureAction::extendLoop)
+    {
+        if (mixer.hasRange())
+            reference = { mixer.getRangeStart(), mixer.getRangeEnd() };
+        else if (const auto current = scoreView.samplesOfMeasureAt (position))
+            reference = *current;
+    }
+
+    const auto span = scoreView.samplesOfMeasure (measure, reference);
+
+    if (! span.has_value())
+        return;
+
+    if (action == ScoreMeasureAction::seek)
+    {
+        if (span->getStart() < 0 || span->getStart() >= total)
+            return;
+
+        seekAll (span->getStart());
+        scrollToShowSample (mixer.getPositionSamples());
+
+        if (playbackFollowActive)
+            recapturePlaybackFollowAnchor();
+
+        return;
+    }
+
+    const auto wanted = action == ScoreMeasureAction::extendLoop ? span->getUnionWith (reference) : *span;
+    const auto loop = wanted.getIntersectionWith ({ 0, total });
+
+    if (loop.getLength() < 2)
+        return;
+
+    beginMixEdit();
+    setRangeFromWaveform (loop.getStart(), loop.getEnd());
+    endMixEdit ("Loop");
+
+    if (action == ScoreMeasureAction::loop)
+        seekAll (mixer.getRangeStart());
+
+    scrollToShowSample (mixer.getPositionSamples());
+
+    if (playbackFollowActive)
+        recapturePlaybackFollowAnchor();
 }
 
 void MainComponent::togglePlayback()

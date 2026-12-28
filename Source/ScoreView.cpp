@@ -55,6 +55,71 @@ juce::Rectangle<int> ScorePagesComponent::boundsOfMeasure (int measureIndex) con
     return {};
 }
 
+int ScorePagesComponent::measureAt (juce::Point<float> position) const
+{
+    if (pages == nullptr)
+        return -1;
+
+    auto y = 0;
+    auto nearest = -1;
+    auto nearestDistance = std::numeric_limits<float>::max();
+
+    for (const auto& page : *pages)
+    {
+        for (const auto& measure : page.measures)
+        {
+            if (measure.bounds.isEmpty())
+                continue;
+
+            const auto box = measure.bounds.translated (0.0f, (float) y);
+
+            if (position.x < box.getX() || position.x >= box.getRight())
+                continue;
+
+            // Notes and stems reach above and below the staff lines.
+            const auto distance = position.y < box.getY() ? box.getY() - position.y
+                                : position.y > box.getBottom() ? position.y - box.getBottom()
+                                : 0.0f;
+
+            if (distance <= box.getHeight() && distance < nearestDistance)
+            {
+                nearest = measure.index;
+                nearestDistance = distance;
+            }
+        }
+
+        y += page.image.getHeight() + pageGap;
+    }
+
+    return nearest;
+}
+
+void ScorePagesComponent::mouseDown (const juce::MouseEvent& event)
+{
+    const auto& mods = event.mods;
+
+    if (! mods.isLeftButtonDown() || mods.isCtrlDown() || mods.isCommandDown() || mods.isAltDown())
+    {
+        clickedMeasure = -1;
+        return;
+    }
+
+    auto action = mods.isShiftDown() ? ScoreMeasureAction::extendLoop : ScoreMeasureAction::seek;
+
+    if (action == ScoreMeasureAction::seek && event.getNumberOfClicks() > 1)
+    {
+        // The first click may have scrolled the score, so keep the measure it hit.
+        action = ScoreMeasureAction::loop;
+    }
+    else
+    {
+        clickedMeasure = measureAt (event.position);
+    }
+
+    if (clickedMeasure >= 0 && onMeasureClicked != nullptr)
+        onMeasureClicked (action, clickedMeasure);
+}
+
 void ScorePagesComponent::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xfff4f1ea));
@@ -143,6 +208,13 @@ ScoreView::ScoreView()
         }
     };
 
+    pageList.setMouseClickGrabsKeyboardFocus (false);
+    pageList.onMeasureClicked = [this] (ScoreMeasureAction action, int measure)
+    {
+        if (onMeasureClicked != nullptr)
+            onMeasureClicked (action, measure);
+    };
+    viewport.setMouseClickGrabsKeyboardFocus (false);
     viewport.setViewedComponent (&pageList, false);
     viewport.setScrollBarsShown (true, true);
     addAndMakeVisible (viewport);
@@ -338,11 +410,8 @@ void ScoreView::renderSelectedPart()
         setPlayhead (lastSample, lastAlignmentSample, lastSampleRate);
 }
 
-void ScoreView::followMeasure (int measureIndex)
+int ScoreView::shownMeasure (int measureIndex) const
 {
-    if (measureIndex < 0)
-        return;
-
     // Measures folded into a multi-measure rest share that rest's box.
     auto shown = -1;
 
@@ -351,8 +420,85 @@ void ScoreView::followMeasure (int measureIndex)
             if (box.index <= measureIndex && box.index > shown)
                 shown = box.index;
 
-    if (shown >= 0)
-        measureIndex = shown;
+    return shown >= 0 ? shown : measureIndex;
+}
+
+juce::int64 ScoreView::sampleAt (double scoreSeconds) const
+{
+    const auto offset = (scoreSeconds - document.secondsAtMeasure (alignmentMeasure)) * lastSampleRate;
+
+    // Round up so the start of a measure is never read back as the one before it.
+    return lastAlignmentSample + (juce::int64) std::ceil (offset - 1.0e-6);
+}
+
+std::optional<juce::Range<juce::int64>> ScoreView::samplesOfMeasure (int measureIndex,
+                                                                    juce::Range<juce::int64> near) const
+{
+    if (! document.isLoaded() || ! havePlayhead || measureIndex < 0)
+        return {};
+
+    auto nextShown = pages.empty() ? measureIndex + 1 : (int) document.getMeasures().size();
+
+    for (const auto& page : pages)
+        for (const auto& box : page.measures)
+            if (box.index > measureIndex && box.index < nextShown)
+                nextShown = box.index;
+
+    const auto& playback = document.getPlayback();
+    std::optional<juce::Range<juce::int64>> best;
+    auto bestDistance = std::numeric_limits<juce::int64>::max();
+
+    for (size_t i = 0; i < playback.size(); ++i)
+    {
+        if (playback[i].measure != measureIndex)
+            continue;
+
+        auto last = i;
+
+        while (last + 1 < playback.size()
+               && playback[last + 1].measure == playback[last].measure + 1
+               && playback[last + 1].measure < nextShown)
+            ++last;
+
+        const juce::Range<juce::int64> span (sampleAt (playback[i].startSeconds),
+                                             sampleAt (playback[last].endSeconds));
+        auto distance = juce::jmax<juce::int64> (0, span.getStart() - near.getEnd(),
+                                                 near.getStart() - span.getEnd());
+
+        if (span.getEnd() == near.getStart())
+            distance = 1;
+
+        if (distance < bestDistance)
+        {
+            best = span;
+            bestDistance = distance;
+        }
+    }
+
+    return best;
+}
+
+std::optional<juce::Range<juce::int64>> ScoreView::samplesOfMeasureAt (juce::int64 sample) const
+{
+    if (! document.isLoaded() || ! havePlayhead)
+        return {};
+
+    const auto scoreTime = document.secondsAtMeasure (alignmentMeasure)
+                         + (double) (sample - lastAlignmentSample) / lastSampleRate;
+    const auto measure = document.measureIndexAt (scoreTime);
+
+    if (measure < 0)
+        return {};
+
+    return samplesOfMeasure (shownMeasure (measure), { sample, sample });
+}
+
+void ScoreView::followMeasure (int measureIndex)
+{
+    if (measureIndex < 0)
+        return;
+
+    measureIndex = shownMeasure (measureIndex);
 
     if (measureIndex != highlightedMeasure)
     {
